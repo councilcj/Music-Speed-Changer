@@ -149,7 +149,7 @@ fun App(initial: Uri?) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton({ player.seekTo(player.currentPosition - 10000) }, Modifier.size(64.dp)) { Icon(Icons.Rounded.Replay10, "Back 10 seconds") }
                 FilledIconToggleButton(playing, { if (playing) player.pause() else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() } },
-                    Modifier.size(112.dp, 88.dp), shapes = IconButtonDefaults.toggleableShapes()) {
+                    modifier = Modifier.size(112.dp, 88.dp), shapes = IconButtonDefaults.toggleableShapes()) {
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(48.dp)) }
                 FilledTonalIconToggleButton(loop, { loop = it }, Modifier.size(64.dp)) { Icon(Icons.Rounded.Repeat, "Loop") }
             }
@@ -175,7 +175,7 @@ fun App(initial: Uri?) {
                 Choices(listOf(16, 24), bits, { "$it-bit" }) { bits = it }
                 Toggle("Normalize volume", norm) { norm = it }
                 val p = progress
-                if (p == null) Button({ saver.launch("${t.title} (%.2fx).wav".format(speed)) }, Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
+                if (p == null) Button({ saver.launch("${t.title} (%.2fx).wav".format(speed)) }, modifier = Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Render and save") }
                 else { ContainedLoadingIndicator(Modifier.size(72.dp).align(Alignment.CenterHorizontally))
                     Text("$stage ${(p * 100).toInt()}%"); LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth()) }
