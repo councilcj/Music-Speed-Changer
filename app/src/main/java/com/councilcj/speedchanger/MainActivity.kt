@@ -152,6 +152,10 @@ fun App(player: Player, set: Settings, initial: Uri?) {
         }
     }
     val cs = MaterialTheme.colorScheme
+    var back by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(tab != 1) { events ->
+        try { events.collect { back = it.progress }; tab = 1 } finally { back = 0f }
+    }
     Scaffold(snackbarHost = { SnackbarHost(snack) },
         bottomBar = { Column {
             val now = track
@@ -160,8 +164,8 @@ fun App(player: Player, set: Settings, initial: Uri?) {
                 listOf("Music" to Icons.Rounded.Folder, "Player" to Icons.Rounded.PlayCircle, "Settings" to Icons.Rounded.Settings).forEachIndexed { i, (n, ic) ->
                     NavigationBarItem(tab == i, { tab = i }, { Icon(ic, null) }, label = { Text(n) }) } } } }
         ) { pad ->
-        if (tab == 0) LibraryScreen(player, Modifier.padding(pad)) { tab = 1 }
-        else if (tab == 2) SettingsScreen(set, Modifier.padding(pad))
+        if (tab == 0) LibraryScreen(player, Modifier.padding(pad).graphicsLayer { scaleX = 1f - back * 0.1f; scaleY = scaleX; alpha = 1f - back * 0.3f }) { tab = 1 }
+        else if (tab == 2) SettingsScreen(set, Modifier.padding(pad).graphicsLayer { scaleX = 1f - back * 0.1f; scaleY = scaleX; alpha = 1f - back * 0.3f })
         else NowPlaying(player, set, track, playing, pos, speed, Modifier.padding(pad),
             { pos = it; player.seekTo((it * player.duration.coerceAtLeast(0)).toLong()) },
             { picker.launch(arrayOf("audio/*")) }) { sheet = true }
@@ -172,9 +176,9 @@ fun App(player: Player, set: Settings, initial: Uri?) {
             Panel(set.corner) {
                 Text("%.2f×".format(speed), style = MaterialTheme.typography.displayLargeEmphasized, fontWeight = FontWeight.Black, color = cs.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledIconButton({ speed = ((speed * 100).roundToInt() - 1).coerceAtLeast(25) / 100f }) { Icon(Icons.Rounded.Remove, "Slower") }
-                    Slider(speed, { speed = (it * 100).roundToInt() / 100f }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.25f..3f)
-                    FilledIconButton({ speed = ((speed * 100).roundToInt() + 1).coerceAtMost(300) / 100f }) { Icon(Icons.Rounded.Add, "Faster") }
+                    FilledIconButton({ speed = ((speed * 100).roundToInt() - 1).coerceAtLeast(if (set.extreme == 1) 5 else 25) / 100f }) { Icon(Icons.Rounded.Remove, "Slower") }
+                    Slider(speed, { speed = (it * 100).roundToInt() / 100f }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = if (set.extreme == 1) 0.05f..8f else 0.25f..3f)
+                    FilledIconButton({ speed = ((speed * 100).roundToInt() + 1).coerceAtMost(if (set.extreme == 1) 800 else 300) / 100f }) { Icon(Icons.Rounded.Add, "Faster") }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                     listOf("Slowed" to 0.85f, "Normal" to 1f, "Sped up" to 1.25f, "Nightcore" to 1.35f, "Half" to 0.5f, "Double" to 2f).forEach { (n, v) ->

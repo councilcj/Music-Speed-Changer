@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.councilcj.speedchanger
 
 import android.content.*
@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,7 +34,7 @@ class Settings(c: Context) {
     }
     var theme by int("theme", 0); var accent by int("accent", 0); var amoled by int("amoled", 0)
     var shape by int("shape", 0); var corner by int("corner", 36); var spin by int("spin", 1)
-    var gradient by int("gradient", 1); var eq by int("eq", 0); var bass by int("bass", 0); var crossfade by int("crossfade", 0)
+    var gradient by int("gradient", 1); var wave by int("wave", 6); var artSize by int("artSize", 100); var spinSecs by int("spinSecs", 12); var extreme by int("extreme", 0); var eq by int("eq", 0); var bass by int("bass", 0); var crossfade by int("crossfade", 0)
     fun sleep(min: Int) = p.edit().putLong("sleepAt", if (min == 0) 0 else System.currentTimeMillis() + min * 60000L).apply()
 }
 
@@ -93,6 +94,16 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
     val key: (Song) -> String = { when (group) { 1 -> it.artist; 2 -> it.album; else -> it.folder } }
     val favs = favorites(c)
     val shown = songs.filter { (group != 4 || it.uri in favs) && (open == null || key(it) == open) && (it.title + it.artist + it.album).contains(query, true) }
+    var menu by remember { mutableStateOf<String?>(null) }; var info by remember { mutableStateOf<Song?>(null) }; var doomed by remember { mutableStateOf<Song?>(null) }
+    var liked by remember { mutableStateOf(favs) }
+    fun save(list: List<Song>) { songs = list; cache(c).writeText(list.joinToString("\n") { "${it.uri}\t${it.title}\t${it.artist}\t${it.album}\t${it.folder}" }) }
+    androidx.activity.compose.BackHandler(open != null) { open = null }
+    info?.let { AlertDialog({ info = null }, { TextButton({ info = null }) { Text("Close") } }, title = { Text(it.title) },
+        text = { Text("Artist: ${it.artist}\nAlbum: ${it.album}\nFolder: ${it.folder}\n\n${Uri.decode(it.uri).substringAfterLast(':')}") }) }
+    doomed?.let { s -> AlertDialog({ doomed = null }, { TextButton({
+            if (runCatching { D.deleteDocument(c.contentResolver, Uri.parse(s.uri)) }.getOrDefault(false)) save(songs - s)
+            doomed = null }) { Text("Delete") } }, dismissButton = { TextButton({ doomed = null }) { Text("Cancel") } },
+        title = { Text("Delete this file?") }, text = { Text("${s.title} will be removed from your phone.") }) }
     fun play(list: List<Song>, i: Int, shuffle: Boolean) {
         player.shuffleModeEnabled = shuffle
         player.setMediaItems(list.map(::item), i, 0); player.prepare(); player.play(); onPlay()
@@ -116,7 +127,21 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
                     ListItem(headlineContent = { Text(name) }, supportingContent = { Text("${list.size} songs") }) }
             } else {
                 if (open != null) item { TextButton({ open = null }) { Text("Back to all") } }
-                itemsIndexed(shown) { i, s -> Card(onClick = { play(shown, i, false) }, Modifier.fillMaxWidth()) {
+                itemsIndexed(shown) { i, s -> Card(Modifier.fillMaxWidth().clip(CardDefaults.shape).combinedClickable(onClick = { play(shown, i, false) }, onLongClick = { menu = s.uri })) {
+                    DropdownMenu(menu == s.uri, { menu = null }, shape = MaterialTheme.shapes.extraLarge) {
+                        fun done(f: () -> Unit): () -> Unit = { menu = null; f() }
+                        DropdownMenuItem({ Text("Play now") }, done { play(shown, i, false) })
+                        DropdownMenuItem({ Text("Play next") }, done { player.addMediaItem(if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1, item(s)) })
+                        DropdownMenuItem({ Text("Add to queue") }, done { player.addMediaItem(item(s)) })
+                        DropdownMenuItem({ Text(if (s.uri in liked) "Remove favorite" else "Add to favorites") }, done {
+                            liked = if (s.uri in liked) liked - s.uri else liked + s.uri
+                            c.getSharedPreferences("s", 0).edit().putStringSet("fav", liked).apply() })
+                        DropdownMenuItem({ Text("Share") }, done { c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("audio/*")
+                            .putExtra(Intent.EXTRA_STREAM, Uri.parse(s.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share song")) })
+                        DropdownMenuItem({ Text("File info") }, done { info = s })
+                        DropdownMenuItem({ Text("Remove from library") }, done { save(songs - s) })
+                        DropdownMenuItem({ Text("Delete file") }, done { doomed = s })
+                    }
                     ListItem(headlineContent = { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(s.artist, maxLines = 1) },
                         leadingContent = { Icon(Icons.Rounded.MusicNote, null) },
@@ -131,6 +156,8 @@ val accents = listOf(Color.Unspecified, Color(0xFFD81B60), Color(0xFF7C4DFF), Co
 @Composable
 fun SettingsScreen(s: Settings, modifier: Modifier) {
     var sleep by remember { mutableIntStateOf(0) }
+    var taps by remember { mutableIntStateOf(0) }
+    if (taps >= 7) SecretPanel(s) { taps = 0 }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
         @Composable fun pick(title: String, names: List<String>, sel: Int, set: (Int) -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
@@ -150,5 +177,6 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
         pick("Equalizer", listOf("Off", "Normal", "Classical", "Dance", "Flat", "Folk", "Heavy metal", "Hip hop", "Jazz", "Pop", "Rock"), s.eq) { s.eq = it }
         pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
         pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
+        Text("Speed Changer 4.0", Modifier.clickable { taps++ }.padding(vertical = 24.dp))
     }
 }

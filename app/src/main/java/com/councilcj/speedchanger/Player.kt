@@ -35,6 +35,7 @@ fun NowPlaying(player: Player, set: Settings, track: Track?, playing: Boolean, p
     var shuffle by remember { mutableStateOf(player.shuffleModeEnabled) }
     var repeat by remember { mutableIntStateOf(player.repeatMode) }
     var queue by remember { mutableStateOf(false) }
+    var party by remember { mutableStateOf(false) }
     fun favorite() { val id = player.currentMediaItem?.mediaId ?: return
         favs = if (id in favs) favs - id else favs + id
         c.getSharedPreferences("s", 0).edit().putStringSet("fav", favs).apply() }
@@ -44,16 +45,16 @@ fun NowPlaying(player: Player, set: Settings, track: Track?, playing: Boolean, p
     val glow by animateColorAsState(if (set.gradient == 1) (artColor ?: cs.primaryContainer).copy(alpha = 0.55f) else Color.Transparent, tween(900), label = "glow")
 
     BoxWithConstraints(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(glow, Color.Transparent)))) {
-        val art = minOf(maxWidth - 72.dp, maxHeight * 0.42f)
+        val art = minOf(maxWidth - 32.dp, minOf(maxWidth - 72.dp, maxHeight * 0.42f) * (set.artSize / 100f))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 IconButton(onOpen) { Icon(Icons.Rounded.FileOpen, "Open file") }
-                AssistChip(onTune, { Text("%.2f×".format(speed)) })
+                AssistChip(onTune, { Text(if (party) "Party time 🎉" else if (speed == 2f) "Chipmunk mode 🐿️" else "%.2f×".format(speed)) })
                 IconButton({ queue = true }) { Icon(Icons.Rounded.QueueMusic, "Queue") }
             }
             val spin = remember { Animatable(0f) }
-            LaunchedEffect(playing, speed, set.spin) { while (playing && set.spin == 1) spin.animateTo(spin.value + 360f, tween((12000 / speed).toInt(), easing = LinearEasing)) }
+            LaunchedEffect(playing, speed, set.spin, set.spinSecs, party) { while (playing && (set.spin == 1 || party)) spin.animateTo(spin.value + 360f, tween(if (party) 900 else (set.spinSecs * 1000 / speed).toInt(), easing = LinearEasing)) }
             val scale by animateFloatAsState(if (playing) 1f else 0.86f, spring(0.45f, 300f), label = "art")
             var drag by remember { mutableFloatStateOf(0f) }
             val shape = listOf(MaterialShapes.Cookie12Sided, MaterialShapes.Circle, MaterialShapes.Clover8Leaf, MaterialShapes.Sunny, MaterialShapes.Square)[set.shape].toShape()
@@ -74,19 +75,15 @@ fun NowPlaying(player: Player, set: Settings, track: Track?, playing: Boolean, p
                 val fav = player.currentMediaItem?.mediaId in favs
                 IconToggleButton(fav, { favorite() }) { Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite") }
             }
-            val amp by animateFloatAsState(if (playing) 1f else 0f, label = "wave")
-            Box(Modifier.fillMaxWidth().height(40.dp), Alignment.Center) {
-                LinearWavyProgressIndicator({ pos }, Modifier.fillMaxWidth(), amplitude = { amp })
-                Slider(pos, onSeek, Modifier.fillMaxWidth().alpha(0f))
-            }
+            WaveBar(pos, playing, Modifier.fillMaxWidth().height(44.dp), set.wave.toFloat(), party, onSeek)
             val dur = player.duration.coerceAtLeast(0)
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(time((pos * dur).toLong())); Text("-" + time(dur - (pos * dur).toLong())) }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 FilledTonalIconButton(onTune, Modifier.size(52.dp), enabled = track != null) { Icon(Icons.Rounded.Settings, "Music settings") }
                 FilledTonalIconButton({ player.seekToPrevious() }, Modifier.size(60.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(32.dp)) }
                 val corner by animateIntAsState(if (playing) 26 else 50, spring(0.4f, 350f), label = "morph")
-                Surface(onClick = { toggle() }, modifier = Modifier.size(96.dp), shape = RoundedCornerShape(percent = corner.coerceIn(0, 50)), color = cs.primary) {
-                    Box(contentAlignment = Alignment.Center) { AnimatedContent(playing, transitionSpec = { scaleIn() togetherWith scaleOut() }, label = "icon") {
+                Surface(modifier = Modifier.size(96.dp), shape = RoundedCornerShape(percent = corner.coerceIn(0, 50)), color = cs.primary) {
+                    Box(Modifier.combinedClickable(onClick = { toggle() }, onLongClick = { party = !party }), contentAlignment = Alignment.Center) { AnimatedContent(playing, transitionSpec = { scaleIn() togetherWith scaleOut() }, label = "icon") {
                         Icon(if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(48.dp)) } }
                 }
                 FilledTonalIconButton({ player.seekToNext() }, Modifier.size(60.dp)) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(32.dp)) }
@@ -99,10 +96,10 @@ fun NowPlaying(player: Player, set: Settings, track: Track?, playing: Boolean, p
     if (queue) ModalBottomSheet({ queue = false }) {
         var version by remember { mutableIntStateOf(0) }
         val items = remember(version) { List(player.mediaItemCount) { player.getMediaItemAt(it) } }
-        LazyColumn(Modifier.padding(horizontal = 12.dp)) {
+        LazyColumn(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(items) { i, m ->
                 ListItem(headlineContent = { Text(m.mediaMetadata.title?.toString() ?: "Opened file", maxLines = 1) },
-                    modifier = Modifier.clickable { player.seekTo(i, 0); player.play() },
+                    modifier = Modifier.clip(RoundedCornerShape(set.corner.coerceAtMost(28).dp)).clickable { player.seekTo(i, 0); player.play() },
                     leadingContent = { if (i == player.currentMediaItemIndex) Icon(Icons.Rounded.GraphicEq, "Playing") else Text("${i + 1}") },
                     trailingContent = { IconButton({ player.removeMediaItem(i); version++ }) { Icon(Icons.Rounded.Close, "Remove") } })
             }
@@ -121,7 +118,7 @@ fun MiniPlayer(player: Player, track: Track, playing: Boolean, pos: Float, onCli
                 trailingContent = { Row {
                     FilledIconButton({ if (playing) player.pause() else player.play() }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause") }
                     IconButton({ player.seekToNext() }) { Icon(Icons.Rounded.SkipNext, "Next") } } })
-            LinearWavyProgressIndicator({ pos }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp))
+            WaveBar(pos, playing, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp).height(14.dp), 3f)
         }
     }
 }
