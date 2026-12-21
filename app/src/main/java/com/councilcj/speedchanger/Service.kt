@@ -16,10 +16,18 @@ class PlaybackService : MediaSessionService() {
     private var fadeStart = 0L
     private var fadeMs = 0L
 
+    private var eq: android.media.audiofx.Equalizer? = null
+    private var bass: android.media.audiofx.BassBoost? = null
+    private var fx = -1 to -1
+
     private val tick = object : Runnable { override fun run() {
         val prefs = getSharedPreferences("s", MODE_PRIVATE)
         val sleep = prefs.getLong("sleepAt", 0)
         if (sleep > 0 && System.currentTimeMillis() >= sleep) { main.pause(); prefs.edit().remove("sleepAt").apply() }
+        val want = prefs.getInt("eq", 0) to prefs.getInt("bass", 0)
+        if (want != fx) { fx = want
+            runCatching { eq?.let { q -> if (want.first > 0) q.usePreset((want.first - 1).toShort()); q.enabled = want.first > 0 } }
+            runCatching { bass?.let { b -> b.setStrength((want.second * 333).toShort()); b.enabled = want.second > 0 } } }
         val cross = prefs.getInt("crossfade", 0) * 1000L
         if (fadeMs > 0) {
             val t = ((SystemClock.elapsedRealtime() - fadeStart).toFloat() / fadeMs).coerceIn(0f, 1f)
@@ -48,6 +56,13 @@ class PlaybackService : MediaSessionService() {
         main = ExoPlayer.Builder(this).setAudioAttributes(attrs, true).setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL).build()
         tail = ExoPlayer.Builder(this).setAudioAttributes(attrs, false).build()
+        val sid = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).generateAudioSessionId()
+        main.audioSessionId = sid; tail.audioSessionId = sid
+        eq = runCatching { android.media.audiofx.Equalizer(0, sid) }.getOrNull()
+        bass = runCatching { android.media.audiofx.BassBoost(0, sid) }.getOrNull()
+        val saved = getSharedPreferences("s", MODE_PRIVATE)
+        main.playbackParameters = PlaybackParameters(saved.getFloat("speed", 1f), saved.getFloat("pitch", 1f))
+        main.repeatMode = Player.REPEAT_MODE_ALL
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, main).setSessionActivity(open).setCallback(object : MediaSession.Callback {
             override fun onAddMediaItems(s: MediaSession, c: MediaSession.ControllerInfo, items: MutableList<MediaItem>) =
@@ -57,5 +72,5 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onGetSession(c: MediaSession.ControllerInfo) = session
     override fun onTaskRemoved(rootIntent: Intent?) { if (!main.playWhenReady || main.mediaItemCount == 0) stopSelf() }
-    override fun onDestroy() { handler.removeCallbacks(tick); session?.release(); main.release(); tail.release(); super.onDestroy() }
+    override fun onDestroy() { handler.removeCallbacks(tick); session?.release(); eq?.release(); bass?.release(); main.release(); tail.release(); super.onDestroy() }
 }

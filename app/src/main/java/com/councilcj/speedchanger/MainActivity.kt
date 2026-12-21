@@ -111,6 +111,7 @@ fun App(player: Player, set: Settings, initial: Uri?) {
     var tab by remember { mutableIntStateOf(if (player.mediaItemCount > 0 || initial != null) 1 else 0) }
     var current by remember { mutableStateOf(player.currentMediaItem?.mediaId) }
     var custom by remember { mutableStateOf("") }
+    var sheet by remember { mutableStateOf(false) }
     var track by remember { mutableStateOf<Track?>(null) }
     var speed by remember { mutableFloatStateOf(player.playbackParameters.speed) }; var semis by remember { mutableFloatStateOf(12f * log2(player.playbackParameters.pitch)) }
     var tape by remember { mutableStateOf(player.playbackParameters.pitch != 1f && player.playbackParameters.pitch == player.playbackParameters.speed) }; var loop by remember { mutableStateOf(player.repeatMode == Player.REPEAT_MODE_ONE) }
@@ -126,9 +127,9 @@ fun App(player: Player, set: Settings, initial: Uri?) {
         catch (e: Exception) { track = null; say("Couldn't read that file. Try another audio file.") } } }
     LaunchedEffect(initial) { initial?.let(::open) }
     val pitch = if (tape) speed else 2f.pow(semis / 12f)
-    LaunchedEffect(speed, pitch) { player.playbackParameters = PlaybackParameters(speed, pitch) }
-    LaunchedEffect(loop) { player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL }
-    LaunchedEffect(Unit) { while (true) { playing = player.isPlaying; current = player.currentMediaItem?.mediaId
+    LaunchedEffect(speed, pitch) { player.playbackParameters = PlaybackParameters(speed, pitch)
+        c.getSharedPreferences("s", 0).edit().putFloat("speed", speed).putFloat("pitch", pitch).apply() }
+        LaunchedEffect(Unit) { while (true) { playing = player.isPlaying; current = player.currentMediaItem?.mediaId
         if (player.duration > 0) pos = player.currentPosition.toFloat() / player.duration; delay(100) } }
     val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(::open) }
     val saver = rememberLauncherForActivityResult(CreateDocument("audio/wav")) { dst ->
@@ -152,40 +153,22 @@ fun App(player: Player, set: Settings, initial: Uri?) {
     }
     val cs = MaterialTheme.colorScheme
     Scaffold(snackbarHost = { SnackbarHost(snack) },
-        bottomBar = { NavigationBar {
-            listOf("Library" to Icons.Rounded.LibraryMusic, "Player" to Icons.Rounded.PlayCircle, "Settings" to Icons.Rounded.Palette).forEachIndexed { i, (n, ic) ->
-                NavigationBarItem(tab == i, { tab = i }, { Icon(ic, null) }, label = { Text(n) }) } } },
-        floatingActionButton = { if (tab == 1) MediumExtendedFloatingActionButton(onClick = { picker.launch(arrayOf("audio/*")) },
-            icon = { Icon(Icons.Rounded.LibraryMusic, null) }, text = { Text("Open file") }) }) { pad ->
+        bottomBar = { Column {
+            val now = track
+            AnimatedVisibility(tab != 1 && now != null) { now?.let { MiniPlayer(player, it, playing, pos) { tab = 1 } } }
+            NavigationBar {
+                listOf("Music" to Icons.Rounded.Folder, "Player" to Icons.Rounded.PlayCircle, "Settings" to Icons.Rounded.Settings).forEachIndexed { i, (n, ic) ->
+                    NavigationBarItem(tab == i, { tab = i }, { Icon(ic, null) }, label = { Text(n) }) } } } }
+        ) { pad ->
         if (tab == 0) LibraryScreen(player, Modifier.padding(pad)) { tab = 1 }
         else if (tab == 2) SettingsScreen(set, Modifier.padding(pad))
-        else
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(if (set.gradient == 1) cs.primaryContainer else cs.surface, cs.surface, cs.surface)))
-            .verticalScroll(rememberScrollState()).padding(pad).padding(20.dp),
-            Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
-            val spin = remember { Animatable(0f) }
-            LaunchedEffect(playing, speed) { while (playing && set.spin == 1) spin.animateTo(spin.value + 360f, tween((9000 / speed).toInt(), easing = LinearEasing)) }
-            Box(Modifier.size(240.dp).rotate(spin.value).clip(listOf(MaterialShapes.Cookie12Sided, MaterialShapes.Circle, MaterialShapes.Clover8Leaf, MaterialShapes.Sunny, MaterialShapes.Square)[set.shape].toShape()).background(cs.tertiaryContainer), Alignment.Center) {
-                track?.art?.let { Image(it, "Cover art", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    ?: Icon(Icons.Rounded.MusicNote, null, Modifier.size(96.dp), cs.onTertiaryContainer)
-            }
-            val t = track
-            Text(t?.title ?: "Open a song to begin", style = MaterialTheme.typography.headlineMediumEmphasized)
-            if (t == null) return@Column
-            Text(t.artist, color = cs.onSurfaceVariant)
-            Slider(pos, { pos = it; player.seekTo((it * player.duration.coerceAtLeast(0)).toLong()) })
-            if (playing) LinearWavyProgressIndicator({ pos }, Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                FilledTonalButton({ player.seekToPrevious() }) { Icon(Icons.Rounded.SkipPrevious, "Previous") }
-                FilledTonalButton({ player.seekToNext() }) { Icon(Icons.Rounded.SkipNext, "Next") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton({ player.seekTo(player.currentPosition - 10000) }, Modifier.size(64.dp)) { Icon(Icons.Rounded.Replay10, "Back 10 seconds") }
-                FilledIconToggleButton(playing, { if (playing) player.pause() else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() } },
-                    modifier = Modifier.size(112.dp, 88.dp), shapes = IconButtonDefaults.toggleableShapes()) {
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(48.dp)) }
-                FilledTonalIconToggleButton(loop, { loop = it }, Modifier.size(64.dp)) { Icon(Icons.Rounded.Repeat, "Loop") }
-            }
+        else NowPlaying(player, set, track, playing, pos, speed, Modifier.padding(pad),
+            { pos = it; player.seekTo((it * player.duration.coerceAtLeast(0)).toLong()) },
+            { picker.launch(arrayOf("audio/*")) }) { sheet = true }
+    }
+    val t = track
+    if (sheet && t != null) ModalBottomSheet({ sheet = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
             Panel(set.corner) {
                 Text("%.2f×".format(speed), style = MaterialTheme.typography.displayLargeEmphasized, fontWeight = FontWeight.Black, color = cs.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +206,6 @@ fun App(player: Player, set: Settings, initial: Uri?) {
                 FilledTonalButton({ scope.launch { try { edit = withContext(Dispatchers.IO) { tags(c, t, null) } }
                     catch (e: Throwable) { say("Tags in this format can't be edited.") } } }) { Text("Edit tags") }
             }
-            Spacer(Modifier.height(96.dp))
         }
     }
     edit?.let { values -> ModalBottomSheet({ edit = null }) {

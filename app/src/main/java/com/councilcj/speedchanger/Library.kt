@@ -33,7 +33,7 @@ class Settings(c: Context) {
     }
     var theme by int("theme", 0); var accent by int("accent", 0); var amoled by int("amoled", 0)
     var shape by int("shape", 0); var corner by int("corner", 36); var spin by int("spin", 1)
-    var gradient by int("gradient", 1); var crossfade by int("crossfade", 0)
+    var gradient by int("gradient", 1); var eq by int("eq", 0); var bass by int("bass", 0); var crossfade by int("crossfade", 0)
     fun sleep(min: Int) = p.edit().putLong("sleepAt", if (min == 0) 0 else System.currentTimeMillis() + min * 60000L).apply()
 }
 
@@ -91,7 +91,8 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
         }
     }
     val key: (Song) -> String = { when (group) { 1 -> it.artist; 2 -> it.album; else -> it.folder } }
-    val shown = songs.filter { (open == null || key(it) == open) && (it.title + it.artist + it.album).contains(query, true) }
+    val favs = favorites(c)
+    val shown = songs.filter { (group != 4 || it.uri in favs) && (open == null || key(it) == open) && (it.title + it.artist + it.album).contains(query, true) }
     fun play(list: List<Song>, i: Int, shuffle: Boolean) {
         player.shuffleModeEnabled = shuffle
         player.setMediaItems(list.map(::item), i, 0); player.prepare(); player.play(); onPlay()
@@ -100,7 +101,7 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search ${songs.size} songs") }, singleLine = true,
             leadingIcon = { Icon(Icons.Rounded.Search, null) })
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-            listOf("Songs", "Artists", "Albums", "Folders").forEachIndexed { i, n -> ToggleButton(group == i, { group = i; open = null }) { Text(n) } }
+            listOf("Songs", "Artists", "Albums", "Folders", "Favorites").forEachIndexed { i, n -> ToggleButton(group == i, { group = i; open = null }) { Text(n) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ picker.launch(null) }) { Text("Add folder") }
@@ -110,7 +111,7 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
         count?.let { Text("Scanning, $it found"); LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
         if (songs.isEmpty() && count == null) Text("Add a folder to see your music here.")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (group != 0 && open == null) items(shown.groupBy(key).toList().sortedBy { it.first.lowercase() }) { (name, list) ->
+            if (group in 1..3 && open == null) items(shown.groupBy(key).toList().sortedBy { it.first.lowercase() }) { (name, list) ->
                 Card(onClick = { open = name; query = "" }, Modifier.fillMaxWidth()) {
                     ListItem(headlineContent = { Text(name) }, supportingContent = { Text("${list.size} songs") }) }
             } else {
@@ -146,6 +147,8 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
         Slider(s.corner.toFloat(), { s.corner = it.roundToInt() }, valueRange = 0f..48f)
         Text(if (s.crossfade == 0) "Crossfade off" else "Crossfade ${s.crossfade} seconds", style = MaterialTheme.typography.titleMediumEmphasized)
         Slider(s.crossfade.toFloat(), { s.crossfade = it.roundToInt() }, valueRange = 0f..12f, steps = 11)
+        pick("Equalizer", listOf("Off", "Normal", "Classical", "Dance", "Flat", "Folk", "Heavy metal", "Hip hop", "Jazz", "Pop", "Rock"), s.eq) { s.eq = it }
+        pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
         pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
     }
 }
