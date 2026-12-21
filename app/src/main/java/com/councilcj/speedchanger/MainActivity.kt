@@ -1,0 +1,208 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+package com.councilcj.speedchanger
+
+import android.graphics.BitmapFactory
+import android.media.*
+import android.net.Uri
+import android.os.*
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.*
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.*
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.*
+import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import java.io.File
+import kotlin.math.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s); enableEdgeToEdge()
+        setContent {
+            val dark = isSystemInDarkTheme(); val c = LocalContext.current
+            val colors = if (Build.VERSION.SDK_INT >= 31) (if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c))
+                else if (dark) darkColorScheme(primary = Color(0xFFFFB0D0), tertiary = Color(0xFFB8D96B)) else expressiveLightColorScheme()
+            MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive()) { App(intent?.data) }
+        }
+    }
+}
+
+private val tagKeys = listOf(FieldKey.TITLE to "Title", FieldKey.ARTIST to "Artist", FieldKey.ALBUM to "Album",
+    FieldKey.GENRE to "Genre", FieldKey.YEAR to "Year", FieldKey.TRACK to "Track")
+
+data class Track(val uri: Uri, val name: String, val details: List<Pair<String, String>>, val title: String, val artist: String, val art: ImageBitmap?)
+
+private fun load(c: android.content.Context, uri: Uri): Track {
+    var name = "audio"; var size = 0L
+    c.contentResolver.query(uri, null, null, null, null)?.use { if (it.moveToFirst()) {
+        name = it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)); size = it.getLong(it.getColumnIndexOrThrow(OpenableColumns.SIZE)) } }
+    val m = MediaMetadataRetriever().apply { setDataSource(c, uri) }
+    fun g(k: Int) = m.extractMetadata(k)
+    val ex = MediaExtractor().apply { setDataSource(c, uri, null) }
+    val f = (0 until ex.trackCount).map { ex.getTrackFormat(it) }.first { it.getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
+    val sec = (g(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0) / 1000
+    val d = listOfNotNull("File" to name, "Format" to f.getString(MediaFormat.KEY_MIME)!!,
+        "Length" to "%d:%02d".format(sec / 60, sec % 60), "Size" to "%.2f MB".format(size / 1e6),
+        "Sample rate" to "${f.getInteger(MediaFormat.KEY_SAMPLE_RATE)} Hz", "Channels" to "${f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)}",
+        g(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.let { "Bitrate" to "${it.toInt() / 1000} kbps" },
+        g(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.let { "Album" to it },
+        g(MediaMetadataRetriever.METADATA_KEY_GENRE)?.let { "Genre" to it })
+    val art = m.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    val t = Track(uri, name, d, g(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: name.substringBeforeLast('.'),
+        g(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "Unknown artist", art)
+    ex.release(); m.release(); return t
+}
+
+/** Edits tags on a cache copy, then writes it back over the original. */
+private fun tags(c: android.content.Context, t: Track, new: Map<FieldKey, String>?): Map<FieldKey, String> {
+    val tmp = File(c.cacheDir, "tag." + t.name.substringAfterLast('.', "mp3").lowercase())
+    c.contentResolver.openInputStream(t.uri)!!.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+    val af = AudioFileIO.read(tmp); val tag = af.tagOrCreateAndSetDefault
+    if (new != null) {
+        for ((k, v) in new) if (v.isBlank()) tag.deleteField(k) else tag.setField(k, v)
+        af.commit()
+        c.contentResolver.openOutputStream(t.uri, "wt")!!.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+    }
+    return tagKeys.associate { it.first to tag.getFirst(it.first) }
+}
+
+@Composable
+fun App(initial: Uri?) {
+    val c = LocalContext.current; val scope = rememberCoroutineScope(); val snack = remember { SnackbarHostState() }
+    val player = remember { ExoPlayer.Builder(c).build() }
+    DisposableEffect(Unit) { onDispose { player.release() } }
+    var track by remember { mutableStateOf<Track?>(null) }
+    var speed by remember { mutableFloatStateOf(1f) }; var semis by remember { mutableFloatStateOf(0f) }
+    var tape by remember { mutableStateOf(false) }; var loop by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }; var pos by remember { mutableFloatStateOf(0f) }
+    var rate by remember { mutableIntStateOf(0) }; var bits by remember { mutableIntStateOf(24) }; var norm by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Float?>(null) }; var stage by remember { mutableStateOf("") }
+    var edit by remember { mutableStateOf<Map<FieldKey, String>?>(null) }
+    fun say(s: String) { scope.launch { snack.showSnackbar(s) } }
+    fun open(u: Uri) { scope.launch {
+        try { track = withContext(Dispatchers.IO) { load(c, u) }; player.setMediaItem(MediaItem.fromUri(u)); player.prepare() }
+        catch (e: Exception) { say("Couldn't read that file. Try another audio file.") } } }
+    LaunchedEffect(initial) { initial?.let(::open) }
+    val pitch = if (tape) speed else 2f.pow(semis / 12f)
+    LaunchedEffect(speed, pitch) { player.playbackParameters = PlaybackParameters(speed, pitch) }
+    LaunchedEffect(loop) { player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
+    LaunchedEffect(Unit) { while (true) { playing = player.isPlaying
+        if (player.duration > 0) pos = player.currentPosition.toFloat() / player.duration; delay(100) } }
+    val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(::open) }
+    val saver = rememberLauncherForActivityResult(CreateDocument("audio/wav")) { dst ->
+        val t = track ?: return@rememberLauncherForActivityResult; if (dst == null) return@rememberLauncherForActivityResult
+        val s = speed.toDouble(); val p = pitch.toDouble()
+        player.pause()
+        scope.launch {
+            try { withContext(Dispatchers.Default) {
+                fun step(name: String): (Float) -> Unit = { stage = name; progress = it }
+                val pcm = decode(c, t.uri, step("Decoding"))
+                val outRate = if (rate == 0) pcm.rate else rate
+                val st = stretch(pcm.ch, p / s, step("Stretching time"))
+                val out = st.map { resample(it, p * pcm.rate / outRate, step("Resampling")) }.toTypedArray()
+                stage = "Saving"
+                c.contentResolver.openOutputStream(dst, "wt")!!.use { writeWav(it, out, outRate, bits, norm) }
+            }; say("Saved your new track") }
+            catch (e: OutOfMemoryError) { say("This file is too long to render on this phone.") }
+            catch (e: Exception) { say("Render failed: ${e.message}") }
+            progress = null
+        }
+    }
+    val cs = MaterialTheme.colorScheme
+    Scaffold(snackbarHost = { SnackbarHost(snack) },
+        floatingActionButton = { MediumExtendedFloatingActionButton(onClick = { picker.launch(arrayOf("audio/*")) },
+            icon = { Icon(Icons.Rounded.LibraryMusic, null) }, text = { Text("Open file") }) }) { pad ->
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.primaryContainer, cs.surface, cs.surface)))
+            .verticalScroll(rememberScrollState()).padding(pad).padding(20.dp),
+            Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
+            val spin = remember { Animatable(0f) }
+            LaunchedEffect(playing, speed) { while (playing) spin.animateTo(spin.value + 360f, tween((9000 / speed).toInt(), easing = LinearEasing)) }
+            Box(Modifier.size(240.dp).rotate(spin.value).clip(MaterialShapes.Cookie12Sided.toShape()).background(cs.tertiaryContainer), Alignment.Center) {
+                track?.art?.let { Image(it, "Cover art", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    ?: Icon(Icons.Rounded.MusicNote, null, Modifier.size(96.dp), cs.onTertiaryContainer)
+            }
+            val t = track
+            Text(t?.title ?: "Open a song to begin", style = MaterialTheme.typography.headlineMediumEmphasized)
+            if (t == null) return@Column
+            Text(t.artist, color = cs.onSurfaceVariant)
+            Slider(pos, { pos = it; player.seekTo((it * player.duration.coerceAtLeast(0)).toLong()) })
+            if (playing) LinearWavyProgressIndicator({ pos }, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalIconButton({ player.seekTo(player.currentPosition - 10000) }, Modifier.size(64.dp)) { Icon(Icons.Rounded.Replay10, "Back 10 seconds") }
+                FilledIconToggleButton(playing, { if (playing) player.pause() else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() } },
+                    Modifier.size(112.dp, 88.dp), shapes = IconButtonDefaults.toggleableShapes()) {
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(48.dp)) }
+                FilledTonalIconToggleButton(loop, { loop = it }, Modifier.size(64.dp)) { Icon(Icons.Rounded.Repeat, "Loop") }
+            }
+            Panel {
+                Text("%.2f×".format(speed), style = MaterialTheme.typography.displayLargeEmphasized, fontWeight = FontWeight.Black, color = cs.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledIconButton({ speed = ((speed * 100).roundToInt() - 1).coerceAtLeast(25) / 100f }) { Icon(Icons.Rounded.Remove, "Slower") }
+                    Slider(speed, { speed = (it * 100).roundToInt() / 100f }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.25f..3f)
+                    FilledIconButton({ speed = ((speed * 100).roundToInt() + 1).coerceAtMost(300) / 100f }) { Icon(Icons.Rounded.Add, "Faster") }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                    listOf("Slowed" to 0.85f, "Normal" to 1f, "Sped up" to 1.25f, "Nightcore" to 1.35f, "Half" to 0.5f, "Double" to 2f).forEach { (n, v) ->
+                        ToggleButton(speed == v, { speed = v; if (n == "Slowed" || n == "Nightcore") tape = true; if (n == "Normal") semis = 0f }) { Text(n) } } }
+                Toggle("Tape mode (pitch follows speed)", tape) { tape = it }
+                AnimatedVisibility(!tape) { Column {
+                    Text("Pitch %+d semitones".format(semis.roundToInt()))
+                    Slider(semis, { semis = it.roundToInt().toFloat() }, valueRange = -12f..12f) } }
+            }
+            Panel {
+                Text("High-quality render", style = MaterialTheme.typography.titleLargeEmphasized)
+                Text("Takes its time and saves a new WAV. Output sample rate:")
+                Choices(listOf(0, 22050, 44100, 48000, 96000), rate, { if (it == 0) "Original" else "${it / 1000.0}k" }) { rate = it }
+                Choices(listOf(16, 24), bits, { "$it-bit" }) { bits = it }
+                Toggle("Normalize volume", norm) { norm = it }
+                val p = progress
+                if (p == null) Button({ saver.launch("${t.title} (%.2fx).wav".format(speed)) }, Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Render and save") }
+                else { ContainedLoadingIndicator(Modifier.size(72.dp).align(Alignment.CenterHorizontally))
+                    Text("$stage ${(p * 100).toInt()}%"); LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth()) }
+            }
+            Panel {
+                Text("About this file", style = MaterialTheme.typography.titleLargeEmphasized)
+                t.details.forEach { (k, v) -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) { Text(k, color = cs.onSurfaceVariant); Spacer(Modifier.weight(1f)); Text(v) } }
+                FilledTonalButton({ scope.launch { try { edit = withContext(Dispatchers.IO) { tags(c, t, null) } }
+                    catch (e: Throwable) { say("Tags in this format can't be edited.") } } }) { Text("Edit tags") }
+            }
+            Spacer(Modifier.height(96.dp))
+        }
+    }
+    edit?.let { values -> ModalBottomSheet({ edit = null }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(10.dp)) {
+            tagKeys.forEach { (k, label) -> OutlinedTextField(values[k].orEmpty(), { edit = values + (k to it) }, Modifier.fillMaxWidth(), label = { Text(label) }) }
+            Button({ val t = track!!; player.stop(); scope.launch {
+                try { withContext(Dispatchers.IO) { tags(c, t, values) }; say("Saved tags"); open(t.uri) }
+                catch (e: Throwable) { say("Couldn't write to this file. Open it from local storage and try again."); player.prepare() }
+                edit = null } }, Modifier.fillMaxWidth()) { Text("Save tags") }
+        }
+    } }
+}
+
+@Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) =
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(36.dp)) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content) }
+@Composable private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f)); Switch(on, set) }
+@Composable private fun Choices(all: List<Int>, sel: Int, label: (Int) -> String, set: (Int) -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { all.forEach { v -> ToggleButton(sel == v, { set(v) }) { Text(label(v)) } } }
