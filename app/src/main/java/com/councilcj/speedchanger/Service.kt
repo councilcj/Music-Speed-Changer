@@ -20,6 +20,9 @@ class PlaybackService : MediaSessionService() {
     private var bass: android.media.audiofx.BassBoost? = null
     private var fx = -1 to -1
 
+    private val reverb = ReverbProcessor()
+    private var ticks = 0
+
     private val tick = object : Runnable { override fun run() {
         val prefs = getSharedPreferences("s", MODE_PRIVATE)
         val sleep = prefs.getLong("sleepAt", 0)
@@ -28,6 +31,11 @@ class PlaybackService : MediaSessionService() {
         if (want != fx) { fx = want
             runCatching { eq?.let { q -> if (want.first > 0) q.usePreset((want.first - 1).toShort()); q.enabled = want.first > 0 } }
             runCatching { bass?.let { b -> b.setStrength((want.second * 333).toShort()); b.enabled = want.second > 0 } } }
+        reverb.amount = prefs.getInt("reverb", 0) / 100f
+        val a = prefs.getLong("a", -1); val b = prefs.getLong("b", -1)
+        if (a >= 0 && b > a && main.currentPosition >= b) main.seekTo(a)
+        if (main.isPlaying && ++ticks >= 25) { ticks = 0; val st = getSharedPreferences("stats", MODE_PRIVATE)
+            st.edit().putLong("seconds", st.getLong("seconds", 0) + 1).apply() }
         val cross = prefs.getInt("crossfade", 0) * 1000L
         if (fadeMs > 0) {
             val t = ((SystemClock.elapsedRealtime() - fadeStart).toFloat() / fadeMs).coerceIn(0f, 1f)
@@ -53,13 +61,28 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val attrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        main = ExoPlayer.Builder(this).setAudioAttributes(attrs, true).setHandleAudioBecomingNoisy(true)
+        val factory = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: android.content.Context, float: Boolean, params: Boolean) =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(reverb)).build()
+        }
+        main = ExoPlayer.Builder(this, factory).setAudioAttributes(attrs, true).setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL).build()
         tail = ExoPlayer.Builder(this).setAudioAttributes(attrs, false).build()
         val sid = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).generateAudioSessionId()
         main.audioSessionId = sid; tail.audioSessionId = sid
         eq = runCatching { android.media.audiofx.Equalizer(0, sid) }.getOrNull()
         bass = runCatching { android.media.audiofx.BassBoost(0, sid) }.getOrNull()
+        getSharedPreferences("s", MODE_PRIVATE).edit().putInt("sid", sid).remove("a").remove("b").apply()
+        main.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(m: MediaItem?, reason: Int) {
+                getSharedPreferences("s", MODE_PRIVATE).edit().remove("a").remove("b").apply()
+                m ?: return
+                val st = getSharedPreferences("stats", MODE_PRIVATE)
+                val k = "p:" + (m.mediaMetadata.title?.toString() ?: m.mediaId.substringAfterLast('/'))
+                st.edit().putInt(k, st.getInt(k, 0) + 1).apply()
+            }
+            override fun onEvents(p: Player, events: Player.Events) = PlayerWidget.push(this@PlaybackService, p)
+        })
         val saved = getSharedPreferences("s", MODE_PRIVATE)
         main.playbackParameters = PlaybackParameters(saved.getFloat("speed", 1f), saved.getFloat("pitch", 1f))
         main.repeatMode = Player.REPEAT_MODE_ALL
@@ -69,6 +92,11 @@ class PlaybackService : MediaSessionService() {
                 Futures.immediateFuture(items.map { it.buildUpon().setUri(it.mediaId).build() }.toMutableList())
         }).build()
         handler.post(tick)
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) { "toggle" -> if (main.isPlaying) main.pause() else main.play()
+            "next" -> main.seekToNext(); "prev" -> main.seekToPrevious() }
+        return super.onStartCommand(intent, flags, startId)
     }
     override fun onGetSession(c: MediaSession.ControllerInfo) = session
     override fun onTaskRemoved(rootIntent: Intent?) { if (!main.playWhenReady || main.mediaItemCount == 0) stopSelf() }

@@ -112,7 +112,7 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search ${songs.size} songs") }, singleLine = true,
             leadingIcon = { Icon(Icons.Rounded.Search, null) })
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-            listOf("Songs", "Artists", "Albums", "Folders", "Favorites").forEachIndexed { i, n -> ToggleButton(group == i, { group = i; open = null }) { Text(n) } }
+            listOf("Songs", "Artists", "Albums", "Folders", "Favorites", "Playlists").forEachIndexed { i, n -> ToggleButton(group == i, { group = i; open = null }) { Text(n) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ picker.launch(null) }) { Text("Add folder") }
@@ -121,7 +121,8 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
         }
         count?.let { Text("Scanning, $it found"); LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
         if (songs.isEmpty() && count == null) Text("Add a folder to see your music here.")
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (group == 5) PlaylistView(player, songs, Modifier.weight(1f), onPlay)
+        else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group in 1..3 && open == null) items(shown.groupBy(key).toList().sortedBy { it.first.lowercase() }) { (name, list) ->
                 Card(onClick = { open = name; query = "" }, Modifier.fillMaxWidth()) {
                     ListItem(headlineContent = { Text(name) }, supportingContent = { Text("${list.size} songs") }) }
@@ -136,6 +137,8 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
                         DropdownMenuItem({ Text(if (s.uri in liked) "Remove favorite" else "Add to favorites") }, done {
                             liked = if (s.uri in liked) liked - s.uri else liked + s.uri
                             c.getSharedPreferences("s", 0).edit().putStringSet("fav", liked).apply() })
+                        Playlists.load(c).keys.forEach { k -> DropdownMenuItem({ Text("Add to $k") }, done {
+                            val all = Playlists.load(c); Playlists.save(c, all + (k to (all[k]!! + s.uri).distinct())) }) }
                         DropdownMenuItem({ Text("Share") }, done { c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("audio/*")
                             .putExtra(Intent.EXTRA_STREAM, Uri.parse(s.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share song")) })
                         DropdownMenuItem({ Text("File info") }, done { info = s })
@@ -157,6 +160,8 @@ val accents = listOf(Color.Unspecified, Color(0xFFD81B60), Color(0xFF7C4DFF), Co
 fun SettingsScreen(s: Settings, modifier: Modifier) {
     var sleep by remember { mutableIntStateOf(0) }
     var taps by remember { mutableIntStateOf(0) }
+    var stats by remember { mutableStateOf(false) }
+    if (stats) StatsDialog { stats = false }
     if (taps >= 7) SecretPanel(s) { taps = 0 }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
         @Composable fun pick(title: String, names: List<String>, sel: Int, set: (Int) -> Unit) {
@@ -177,6 +182,7 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
         pick("Equalizer", listOf("Off", "Normal", "Classical", "Dance", "Flat", "Folk", "Heavy metal", "Hip hop", "Jazz", "Pop", "Rock"), s.eq) { s.eq = it }
         pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
         pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
-        Text("Speed Changer 4.0", Modifier.clickable { taps++ }.padding(vertical = 24.dp))
+        Button({ stats = true }) { Text("Listening stats") }
+        Text("Speed Changer 5.0", Modifier.clickable { taps++ }.padding(vertical = 24.dp))
     }
 }

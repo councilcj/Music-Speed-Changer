@@ -142,7 +142,8 @@ fun App(player: Player, set: Settings, initial: Uri?) {
                 val pcm = decode(c, t.uri, step("Decoding"))
                 val outRate = if (rate == 0) pcm.rate else rate.coerceIn(8000, 384000)
                 val st = stretch(pcm.ch, p / s, step("Stretching time"))
-                val out = st.map { resample(it, p * pcm.rate / outRate, step("Resampling")) }.toTypedArray()
+                val dry = st.map { resample(it, p * pcm.rate / outRate, step("Resampling")) }.toTypedArray()
+                val out = addReverb(dry, outRate, c.getSharedPreferences("s", 0).getInt("reverb", 0) / 100f)
                 stage = "Saving"
                 c.contentResolver.openOutputStream(dst, "wt")!!.use { writeWav(it, out, outRate, bits, norm) }
             }; say("Saved your new track") }
@@ -187,6 +188,15 @@ fun App(player: Player, set: Settings, initial: Uri?) {
                 AnimatedVisibility(!tape) { Column {
                     Text("Pitch %+d semitones".format(semis.roundToInt()))
                     Slider(semis, { semis = it.roundToInt().toFloat() }, valueRange = -12f..12f) } }
+            }
+            Panel(set.corner) {
+                val prefs = c.getSharedPreferences("s", 0)
+                var verb by remember { mutableIntStateOf(prefs.getInt("reverb", 0)) }
+                fun reverbTo(v: Int) { verb = v; prefs.edit().putInt("reverb", v).apply() }
+                Text("Reverb $verb%", style = MaterialTheme.typography.titleLargeEmphasized)
+                Slider(verb.toFloat(), { reverbTo(it.roundToInt()) }, valueRange = 0f..100f)
+                Button({ speed = 0.85f; tape = true; reverbTo(45) }) { Text("Slowed + reverb") }
+                TextButton({ speed = 1f; tape = false; semis = 0f; reverbTo(0) }) { Text("Reset sound") }
             }
             Panel(set.corner) {
                 Text("High-quality render", style = MaterialTheme.typography.titleLargeEmphasized)

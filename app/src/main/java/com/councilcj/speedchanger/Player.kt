@@ -36,6 +36,10 @@ fun NowPlaying(player: Player, set: Settings, track: Track?, playing: Boolean, p
     var repeat by remember { mutableIntStateOf(player.repeatMode) }
     var queue by remember { mutableStateOf(false) }
     var party by remember { mutableStateOf(false) }
+    var viz by remember { mutableStateOf(false) }; var lyrics by remember { mutableStateOf(false) }
+    var loopA by remember(track?.uri) { mutableLongStateOf(-1) }; var looping by remember(track?.uri) { mutableStateOf(false) }
+    if (viz) VisualizerScreen { viz = false }
+    if (lyrics) LyricsSheet(player) { lyrics = false }
     fun favorite() { val id = player.currentMediaItem?.mediaId ?: return
         favs = if (id in favs) favs - id else favs + id
         c.getSharedPreferences("s", 0).edit().putStringSet("fav", favs).apply() }
@@ -76,6 +80,16 @@ fun NowPlaying(player: Player, set: Settings, track: Track?, playing: Boolean, p
                 IconToggleButton(fav, { favorite() }) { Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite") }
             }
             WaveBar(pos, playing, Modifier.fillMaxWidth().height(44.dp), set.wave.toFloat(), party, onSeek)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip({ viz = true }, { Text("Visualizer") }, leadingIcon = { Icon(Icons.Rounded.GraphicEq, null) })
+                AssistChip({ lyrics = true }, { Text("Lyrics") }, leadingIcon = { Icon(Icons.Rounded.Lyrics, null) })
+                AssistChip({
+                    val p = c.getSharedPreferences("s", 0).edit()
+                    if (looping) { p.remove("a").remove("b"); looping = false; loopA = -1 }
+                    else if (loopA < 0) loopA = player.currentPosition
+                    else if (player.currentPosition > loopA + 500) { p.putLong("a", loopA).putLong("b", player.currentPosition); looping = true }
+                    p.apply() }, { Text(if (looping) "Clear loop" else if (loopA >= 0) "Set B" else "Set A") })
+            }
             val dur = player.duration.coerceAtLeast(0)
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(time((pos * dur).toLong())); Text("-" + time(dur - (pos * dur).toLong())) }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
