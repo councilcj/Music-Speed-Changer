@@ -183,6 +183,6 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
         pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
         pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
         Button({ stats = true }) { Text("Listening stats") }
-        Text("Speed Changer 5.0", Modifier.clickable { taps++ }.padding(vertical = 24.dp))
+        Text("Speed Changer 6.0", Modifier.clickable { taps++ }.padding(vertical = 24.dp))
     }
 }

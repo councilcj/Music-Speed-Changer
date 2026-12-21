@@ -1,0 +1,53 @@
+<body style="margin:0;background:#000;overflow:hidden"><canvas id="c" style="width:100vw;height:100vh"></canvas>
+<div id="n" style="position:fixed;top:48px;left:0;right:0;text-align:center;color:#fff;font:600 18px sans-serif;transition:opacity 1s;text-shadow:0 0 8px #000"></div>
+<script>
+const c=document.getElementById('c'),gl=c.getContext('webgl',{preserveDrawingBuffer:false});
+const W=c.width=Math.round(innerWidth*1.5)||540,H=c.height=Math.round(innerHeight*1.5)||1170;
+// name, zoom, rotate, swirl, ripple, mirror segments, wave shape, hue speed
+const P=[["Liquid nebula",.985,.008,.05,.006,0,0,.05],["Wormhole",.94,.02,.10,0,0,1,.09],["Kaleidoscope",.975,-.012,.03,.004,6,0,.12],
+["Solar bloom",1.025,0,-.04,.008,0,1,.03],["Hyperspace",.90,0,0,.003,0,2,.2],["Silk",.995,.003,.14,.012,0,2,.04],
+["Mandala",.96,.025,-.08,0,10,1,.08],["Acid rain",1.0,0,.02,.02,2,0,.15]];
+let k=Math.random()*P.length|0,since=performance.now(),cur=P[k].slice(1,5),bass=0,flip=0;
+const vs='attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}';
+const warp=`precision mediump float;varying vec2 v;uniform sampler2D t,a;uniform vec4 m;uniform float seg,time,bass,hs,shape,asp;
+vec3 hue(float h){return .5+.5*cos(6.283*(h+vec3(0.,.33,.67)));}
+void main(){
+ vec2 q=(v-.5)*vec2(asp,1.);float r=length(q),an=atan(q.y,q.x);
+ if(seg>0.){float s=6.283/seg;an=abs(mod(an,s)-s*.5)+time*.1;}
+ float an2=an+m.y+m.z*sin(r*9.-time)*(.6+bass);
+ float r2=r*(m.x-bass*.035)+m.w*sin(an*5.+time*2.)*.5;
+ vec2 u=vec2(cos(an2),sin(an2))*r2/vec2(asp,1.)+.5;
+ vec3 col=texture2D(t,u).rgb*.955-.005;
+ float x=shape<.5?v.x:shape<1.5?fract(an/6.283+.5):r*1.6;
+ float w=texture2D(a,vec2(x,.75)).r-.5;
+ float d=shape<.5?abs(v.y-.5-w*.45):shape<1.5?abs(r-.17-bass*.08-w*.22):abs(sin(an*3.+time)*.05+w*.25-(q.y)*.2);
+ float line=.0035/(d+.002)*(shape>1.5?smoothstep(.5,0.,r):1.);
+ col+=hue(time*hs+x*.5)*min(line,1.)*.42;
+ col+=hue(time*hs+.5)*texture2D(a,vec2(fract(an/6.283+.5),.25)).r*smoothstep(.02,0.,abs(r-.38))*.5;
+ gl_FragColor=vec4(clamp(col,0.,1.),1.);}`;
+const show='precision mediump float;varying vec2 v;uniform sampler2D t;void main(){vec3 c=texture2D(t,v).rgb;gl_FragColor=vec4(c*c*.5+c*.75,1.);}';
+function prog(f){const p=gl.createProgram();[[35633,vs],[35632,f]].forEach(([ty,s])=>{const h=gl.createShader(ty);gl.shaderSource(h,s);gl.compileShader(h);
+ if(!gl.getShaderParameter(h,35713))console.error(gl.getShaderInfoLog(h));gl.attachShader(p,h)});gl.linkProgram(p);return p}
+const A=prog(warp),B=prog(show);
+gl.bindBuffer(34962,gl.createBuffer());gl.bufferData(34962,new Float32Array([-1,-1,3,-1,-1,3]),35044);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,5126,false,0,0);
+function tex(w,h,d){const t=gl.createTexture();gl.bindTexture(3553,t);[10241,10240].forEach(p=>gl.texParameteri(3553,p,9729));[10242,10243].forEach(p=>gl.texParameteri(3553,p,33071));
+ gl.texImage2D(3553,0,6408,w,h,0,6408,5121,d);return t}
+const F=[0,1].map(()=>{const t=tex(W,H,null),f=gl.createFramebuffer();gl.bindFramebuffer(36160,f);gl.framebufferTexture2D(36160,36064,3553,t,0);return{t,f}});
+const audio=new Uint8Array(128*2*4),at=tex(128,2,audio);
+const U=n=>gl.getUniformLocation(A,n);
+function title(){const e=document.getElementById('n');e.textContent=P[k][0];e.style.opacity=1;setTimeout(()=>e.style.opacity=0,2000)}
+function next(){k=(k+1)%P.length;since=performance.now();title()}
+c.onclick=next;title();
+function onAudio(bins,wave){
+ const now=performance.now();if(now-since>22000)next();
+ const p=P[k];cur=cur.map((x,i)=>x+(p[i+1]-x)*.03);
+ bass=bass*.7+(bins[0]+bins[1]+bins[2]+bins[3])/4*.3;
+ for(let i=0;i<128;i++){audio[i*4]=bins[i>>1]*255;audio[512+i*4]=(wave[i]*.5+.5)*255}
+ gl.activeTexture(33985);gl.bindTexture(3553,at);gl.texSubImage2D(3553,0,0,0,128,2,6408,5121,audio);
+ gl.useProgram(A);gl.viewport(0,0,W,H);gl.bindFramebuffer(36160,F[1-flip].f);
+ gl.activeTexture(33984);gl.bindTexture(3553,F[flip].t);
+ gl.uniform1i(U('t'),0);gl.uniform1i(U('a'),1);gl.uniform4fv(U('m'),cur);gl.uniform1f(U('seg'),p[5]);gl.uniform1f(U('shape'),p[6]);
+ gl.uniform1f(U('hs'),p[7]);gl.uniform1f(U('time'),now/1000%1000);gl.uniform1f(U('bass'),bass);gl.uniform1f(U('asp'),W/H);gl.drawArrays(4,0,3);
+ flip=1-flip;gl.useProgram(B);gl.bindFramebuffer(36160,null);gl.bindTexture(3553,F[flip].t);gl.drawArrays(4,0,3);
+}
+</script>

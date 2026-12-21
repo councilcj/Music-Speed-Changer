@@ -34,7 +34,8 @@ fun VisualizerScreen(onClose: () -> Unit) {
     var style by remember { mutableIntStateOf(prefs.getInt("viz", 2)) }
     val dir = remember { File(c.filesDir, "viz").apply { mkdirs() } }
     var custom by remember { mutableStateOf(dir.listFiles()?.sortedBy { it.name } ?: emptyList()) }
-    var html by remember { mutableStateOf<File?>(null) }
+    val milk = remember { File("milk") }
+    var html by remember { mutableStateOf<File?>(milk) }
     val add = rememberLauncherForActivityResult(OpenDocument()) { u -> if (u != null) {
         val f = File(dir, "custom${System.currentTimeMillis()}.html")
         c.contentResolver.openInputStream(u)?.use { i -> f.outputStream().use { i.copyTo(it) } }
@@ -64,16 +65,17 @@ fun VisualizerScreen(onClose: () -> Unit) {
             val file = html
             if (file != null) AndroidView({ WebView(it).apply { settings.javaScriptEnabled = true; settings.blockNetworkLoads = true; settings.allowFileAccess = false
                 setBackgroundColor(0) } }, Modifier.fillMaxSize(), onRelease = { it.destroy() }) { web ->
-                if (web.tag != file.name) { web.tag = file.name; web.loadDataWithBaseURL(null, file.readText(), "text/html", "utf-8", null) }
+                if (web.tag != file.name) { web.tag = file.name; web.loadDataWithBaseURL(null, (if (file == milk) c.assets.open("milkdrop.html").bufferedReader().readText() else file.readText()), "text/html", "utf-8", null) }
                 if (time >= 0f) web.evaluateJavascript("window.onAudio&&onAudio([${bins.joinToString(",")}],[${wave.joinToString(",")}])", null)
             } else Canvas(Modifier.fillMaxSize().clickable { style = (style + 1) % styles.size; prefs.edit().putInt("viz", style).apply() }) { draw(style, bins, wave, time) }
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!allowed) Button({ ask.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow audio access to animate") }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                    ToggleButton(html == milk, { html = milk }) { Text("MilkDrop") }
                     styles.forEachIndexed { i, n -> ToggleButton(html == null && style == i, { html = null; style = i; prefs.edit().putInt("viz", i).apply() }) { Text(n) } }
                     custom.forEachIndexed { i, f -> ToggleButton(html == f, { html = f }) { Text("Custom ${i + 1}") } }
                     Button({ add.launch(arrayOf("text/html")) }) { Text("Add your own") }
-                    if (html != null) TextButton({ html?.delete(); html = null; custom = dir.listFiles()!!.sortedBy { it.name } }) { Text("Remove") }
+                    if (html != null && html != milk) TextButton({ html?.delete(); html = null; custom = dir.listFiles()!!.sortedBy { it.name } }) { Text("Remove") }
                     TextButton(onClose) { Text("Close") }
                 }
             }
