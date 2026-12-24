@@ -34,7 +34,7 @@ class Settings(c: Context) {
     }
     var theme by int("theme", 0); var accent by int("accent", 0); var amoled by int("amoled", 0)
     var shape by int("shape", 0); var corner by int("corner", 36); var spin by int("spin", 1)
-    var gradient by int("gradient", 1); var wave by int("wave", 6); var artSize by int("artSize", 100); var spinSecs by int("spinSecs", 12); var extreme by int("extreme", 0); var eq by int("eq", 0); var bass by int("bass", 0); var crossfade by int("crossfade", 0)
+    var gradient by int("gradient", 1); var xcurve by int("xcurve", 0); var xskip by int("xskip", 1); var wave by int("wave", 6); var artSize by int("artSize", 100); var spinSecs by int("spinSecs", 12); var extreme by int("extreme", 0); var eq by int("eq", 0); var bass by int("bass", 0); var crossfade by int("crossfade", 0)
     fun sleep(min: Int) = p.edit().putLong("sleepAt", if (min == 0) 0 else System.currentTimeMillis() + min * 60000L).apply()
 }
 
@@ -178,7 +178,15 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
         Text("Card roundness ${s.corner}")
         Slider(s.corner.toFloat(), { s.corner = it.roundToInt() }, valueRange = 0f..48f)
         Text(if (s.crossfade == 0) "Crossfade off" else "Crossfade ${s.crossfade} seconds", style = MaterialTheme.typography.titleMediumEmphasized)
-        Slider(s.crossfade.toFloat(), { s.crossfade = it.roundToInt() }, valueRange = 0f..12f, steps = 11)
+        Slider(s.crossfade.toFloat(), { s.crossfade = it.roundToInt() }, valueRange = 0f..20f, steps = 19)
+        if (s.crossfade > 0) {
+            pick("Fade curve", listOf("Equal power", "Linear", "Smooth S", "Dip"), s.xcurve) { s.xcurve = it }
+            pick("Crossfade when you skip", listOf("Off", "On"), s.xskip) { s.xskip = it }
+            Text(when (s.xcurve) { 0 -> "Keeps loudness steady through the blend. Best for most songs."
+                1 -> "Simple straight fade. Can dip in volume mid-blend."
+                2 -> "Slow start and end with a quicker middle. Very smooth."
+                else -> "Fades out, then in, with little overlap. Good for very different songs." }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         pick("Equalizer", listOf("Off", "Normal", "Classical", "Dance", "Flat", "Folk", "Heavy metal", "Hip hop", "Jazz", "Pop", "Rock"), s.eq) { s.eq = it }
         pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
         pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }

@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.councilcj.speedchanger"
     compileSdk = 36
-    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 8; versionName = "6.2" }
+    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 9; versionName = "6.3" }
     signingConfigs { getByName("debug") { storeFile = file("debug.keystore") } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
