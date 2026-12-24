@@ -113,6 +113,7 @@ fun App(player: Player, set: Settings, initial: Uri?) {
     var custom by remember { mutableStateOf("") }
     var sheet by remember { mutableStateOf(false) }
     var vari by remember { mutableStateOf(false) }
+    var vSpeed by remember { mutableFloatStateOf(1f) }
     var track by remember { mutableStateOf<Track?>(null) }
     var speed by remember { mutableFloatStateOf(player.playbackParameters.speed) }; var semis by remember { mutableFloatStateOf(12f * log2(player.playbackParameters.pitch)) }
     var tape by remember { mutableStateOf(player.playbackParameters.pitch != 1f && player.playbackParameters.pitch == player.playbackParameters.speed) }; var loop by remember { mutableStateOf(player.repeatMode == Player.REPEAT_MODE_ONE) }
@@ -145,7 +146,7 @@ fun App(player: Player, set: Settings, initial: Uri?) {
                 val out: Array<FloatArray>; val outRate: Int
                 if (vari) {
                     // Varispeed: keep every sample, just stamp a different sample rate on the file.
-                    outRate = (if (rate == 0) (pcm.rate * s).roundToInt() else rate).coerceIn(2000, 768000)
+                    outRate = (if (custom.isEmpty()) (pcm.rate * vSpeed).roundToInt() else rate).coerceIn(2000, 768000)
                     out = addReverb(pcm.ch, outRate, reverbAmt)
                 } else {
                     outRate = if (rate == 0) pcm.rate else rate.coerceIn(8000, 384000)
@@ -212,15 +213,21 @@ fun App(player: Player, set: Settings, initial: Uri?) {
                 Choices(listOf(0, 1), if (vari) 1 else 0, { if (it == 0) "Quality" else "Varispeed" }) { vari = it == 1 }
                 val orig = t.details.firstOrNull { it.first == "Sample rate" }?.second?.substringBefore(' ')?.toIntOrNull() ?: 44100
                 if (vari) {
-                    val target = if (rate == 0) orig * speed else rate.toFloat()
+                    val target = if (custom.isEmpty()) orig * vSpeed else rate.toFloat()
                     val x = target / orig
                     Text("Varispeed changes the file's actual sample rate, so speed and pitch move together like tape. " +
                         "Original: $orig Hz. Saved at ${target.roundToInt()} Hz, which plays at %.3f× (%+.1f semitones).".format(x, 12 * log2(x)))
-                    Text("Pick a rate below, or leave Original to use the speed slider:")
+                    Text("%.2f×".format(if (custom.isEmpty()) vSpeed else rate.toFloat() / orig), style = MaterialTheme.typography.displaySmallEmphasized, color = cs.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FilledIconButton({ custom = ""; vSpeed = ((vSpeed * 100).roundToInt() - 1).coerceAtLeast(if (set.extreme == 1) 5 else 25) / 100f }) { Icon(Icons.Rounded.Remove, "Slower") }
+                        Slider(vSpeed, { custom = ""; vSpeed = (it * 100).roundToInt() / 100f }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = if (set.extreme == 1) 0.05f..8f else 0.25f..3f)
+                        FilledIconButton({ custom = ""; vSpeed = ((vSpeed * 100).roundToInt() + 1).coerceAtMost(if (set.extreme == 1) 800 else 300) / 100f }) { Icon(Icons.Rounded.Add, "Faster") }
+                    }
+                    TextButton({ custom = ""; vSpeed = speed }) { Text("Match the playback speed") }
                 } else Text("Takes its time and saves a new WAV. Output sample rate:")
-                Choices(listOf(0, 22050, 44100, 48000, 96000), rate, { if (it == 0) (if (vari) "From slider" else "Original") else "${it / 1000.0}k" }) { rate = it; custom = "" }
+                if (!vari) Choices(listOf(0, 22050, 44100, 48000, 96000), rate, { if (it == 0) (if (vari) "From slider" else "Original") else "${it / 1000.0}k" }) { rate = it; custom = "" }
                 OutlinedTextField(custom, { v -> custom = v.filter(Char::isDigit).take(6); rate = custom.toIntOrNull() ?: 0 }, Modifier.fillMaxWidth(),
-                    label = { Text(if (vari) "Custom rate in Hz, 2000 to 768000" else "Custom rate in Hz, 8000 to 384000") }, singleLine = true,
+                    label = { Text(if (vari) "Or type an exact rate in Hz (optional)" else "Custom rate in Hz, 8000 to 384000") }, singleLine = true,
                     isError = custom.isNotEmpty() && rate !in (if (vari) 2000..768000 else 8000..384000),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 Choices(listOf(16, 24), bits, { "$it-bit" }) { bits = it }
