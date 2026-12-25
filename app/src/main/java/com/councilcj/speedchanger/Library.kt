@@ -122,13 +122,13 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
         count?.let { Text("Scanning, $it found"); LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
         if (songs.isEmpty() && count == null) Text("Add a folder to see your music here.")
         if (group == 5) PlaylistView(player, songs, Modifier.weight(1f), onPlay)
-        else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (group in 1..3 && open == null) items(shown.groupBy(key).toList().sortedBy { it.first.lowercase() }) { (name, list) ->
                 Card(onClick = { open = name; query = "" }, Modifier.fillMaxWidth()) {
                     ListItem(headlineContent = { Text(name) }, supportingContent = { Text("${list.size} songs") }) }
             } else {
                 if (open != null) item { TextButton({ open = null }) { Text("Back to all") } }
-                itemsIndexed(shown) { i, s -> Card(Modifier.fillMaxWidth().clip(CardDefaults.shape).combinedClickable(onClick = { play(shown, i, false) }, onLongClick = { menu = s.uri })) {
+                itemsIndexed(shown) { i, s -> Card(Modifier.fillMaxWidth().clip(groupShape(i, shown.size)).combinedClickable(onClick = { play(shown, i, false) }, onLongClick = { menu = s.uri }), shape = groupShape(i, shown.size), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     DropdownMenu(menu == s.uri, { menu = null }, shape = MaterialTheme.shapes.extraLarge) {
                         fun done(f: () -> Unit): () -> Unit = { menu = null; f() }
                         DropdownMenuItem({ Text("Play now") }, done { play(shown, i, false) })
@@ -145,7 +145,7 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
                         DropdownMenuItem({ Text("Remove from library") }, done { save(songs - s) })
                         DropdownMenuItem({ Text("Delete file") }, done { doomed = s })
                     }
-                    ListItem(headlineContent = { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(s.artist, maxLines = 1) },
                         leadingContent = { Icon(Icons.Rounded.MusicNote, null) },
                         trailingContent = { IconButton({ player.addMediaItem(item(s)) }) { Icon(Icons.Rounded.AddToQueue, "Add to queue") } }) } }
@@ -156,6 +156,18 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
 
 val accents = listOf(Color.Unspecified, Color(0xFFD81B60), Color(0xFF7C4DFF), Color(0xFF1E88E5), Color(0xFF00897B), Color(0xFFF4511E))
 
+fun groupShape(i: Int, n: Int, big: Int = 24, small: Int = 6) = androidx.compose.foundation.shape.RoundedCornerShape(
+    topStart = (if (i == 0) big else small).dp, topEnd = (if (i == 0) big else small).dp,
+    bottomStart = (if (i == n - 1) big else small).dp, bottomEnd = (if (i == n - 1) big else small).dp)
+
+@Composable
+private fun Section(title: String, corner: Int, content: @Composable ColumnScope.() -> Unit) {
+    Text(title, Modifier.padding(start = 8.dp, top = 12.dp), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+    Card(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(corner.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp), content = content) }
+}
+
 @Composable
 fun SettingsScreen(s: Settings, modifier: Modifier) {
     var sleep by remember { mutableIntStateOf(0) }
@@ -163,34 +175,44 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
     var stats by remember { mutableStateOf(false) }
     if (stats) StatsDialog { stats = false }
     if (taps >= 7) SecretPanel(s) { taps = 0 }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
-        @Composable fun pick(title: String, names: List<String>, sel: Int, set: (Int) -> Unit) {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
-            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+    @Composable fun pick(title: String, names: List<String>, sel: Int, set: (Int) -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 names.forEachIndexed { i, n -> ToggleButton(sel == i, { set(i) }) { Text(n) } } }
         }
-        pick("Theme", listOf("System", "Light", "Dark"), s.theme) { s.theme = it }
-        pick("Accent color", listOf("Wallpaper", "Rose", "Violet", "Blue", "Teal", "Orange"), s.accent) { s.accent = it }
-        pick("Pure black in dark mode", listOf("Off", "On"), s.amoled) { s.amoled = it }
-        pick("Cover shape", listOf("Cookie", "Circle", "Clover", "Sunny", "Square"), s.shape) { s.shape = it }
-        pick("Spinning cover", listOf("Off", "On"), s.spin) { s.spin = it }
-        pick("Gradient background", listOf("Off", "On"), s.gradient) { s.gradient = it }
-        Text("Card roundness ${s.corner}")
-        Slider(s.corner.toFloat(), { s.corner = it.roundToInt() }, valueRange = 0f..48f)
-        Text(if (s.crossfade == 0) "Crossfade off" else "Crossfade ${s.crossfade} seconds", style = MaterialTheme.typography.titleMediumEmphasized)
-        Slider(s.crossfade.toFloat(), { s.crossfade = it.roundToInt() }, valueRange = 0f..20f, steps = 19)
-        if (s.crossfade > 0) {
-            pick("Fade curve", listOf("Equal power", "Linear", "Smooth S", "Dip"), s.xcurve) { s.xcurve = it }
-            pick("Crossfade when you skip", listOf("Off", "On"), s.xskip) { s.xskip = it }
-            Text(when (s.xcurve) { 0 -> "Keeps loudness steady through the blend. Best for most songs."
-                1 -> "Simple straight fade. Can dip in volume mid-blend."
-                2 -> "Slow start and end with a quicker middle. Very smooth."
-                else -> "Fades out, then in, with little overlap. Good for very different songs." }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Text("Settings", Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.displaySmallEmphasized)
+        Section("Appearance", s.corner) {
+            pick("Theme", listOf("System", "Light", "Dark"), s.theme) { s.theme = it }
+            pick("Accent color", listOf("Wallpaper", "Rose", "Violet", "Blue", "Teal", "Orange"), s.accent) { s.accent = it }
+            pick("Pure black in dark mode", listOf("Off", "On"), s.amoled) { s.amoled = it }
+            pick("Cover shape", listOf("Cookie", "Circle", "Clover", "Sunny", "Square"), s.shape) { s.shape = it }
+            pick("Spinning cover", listOf("Off", "On"), s.spin) { s.spin = it }
+            pick("Gradient background", listOf("Off", "On"), s.gradient) { s.gradient = it }
+            Column { Text("Card roundness ${s.corner}", style = MaterialTheme.typography.bodyLarge)
+                Slider(s.corner.toFloat(), { s.corner = it.roundToInt() }, valueRange = 0f..48f) }
         }
-        pick("Equalizer", listOf("Off", "Normal", "Classical", "Dance", "Flat", "Folk", "Heavy metal", "Hip hop", "Jazz", "Pop", "Rock"), s.eq) { s.eq = it }
-        pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
-        pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
-        Button({ stats = true }) { Text("Listening stats") }
-        Text("Speed Changer 6.0", Modifier.clickable { taps++ }.padding(vertical = 24.dp))
+        Section("Transitions", s.corner) {
+            Column { Text(if (s.crossfade == 0) "Crossfade off" else "Crossfade ${s.crossfade} seconds", style = MaterialTheme.typography.bodyLarge)
+                Slider(s.crossfade.toFloat(), { s.crossfade = it.roundToInt() }, valueRange = 0f..20f, steps = 19) }
+            if (s.crossfade > 0) {
+                pick("Fade curve", listOf("Equal power", "Linear", "Smooth S", "Dip"), s.xcurve) { s.xcurve = it }
+                pick("Crossfade when you skip", listOf("Off", "On"), s.xskip) { s.xskip = it }
+                Text(when (s.xcurve) { 0 -> "Keeps loudness steady through the blend. Best for most songs."
+                    1 -> "Simple straight fade. Can dip in volume mid-blend."
+                    2 -> "Slow start and end with a quicker middle. Very smooth."
+                    else -> "Fades out, then in, with little overlap. Good for very different songs." },
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Section("Sound", s.corner) {
+            pick("Equalizer", listOf("Off", "Normal", "Classical", "Dance", "Flat", "Folk", "Heavy metal", "Hip hop", "Jazz", "Pop", "Rock"), s.eq) { s.eq = it }
+            pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
+            pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
+        }
+        Section("Your music", s.corner) { FilledTonalButton({ stats = true }) { Text("Listening stats") } }
+        Text("Speed Changer 7.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

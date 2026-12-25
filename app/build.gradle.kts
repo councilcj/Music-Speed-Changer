@@ -6,8 +6,16 @@ plugins {
 android {
     namespace = "com.councilcj.speedchanger"
     compileSdk = 36
-    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 9; versionName = "6.3" }
-    signingConfigs { getByName("debug") { storeFile = file("debug.keystore") } }
+    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 10; versionName = "7.0" }
+    signingConfigs {
+        getByName("debug") { storeFile = file("debug.keystore") }
+        create("release") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" }
+    }
+    buildTypes { release {
+        isMinifyEnabled = true; isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        signingConfig = signingConfigs.getByName("release")
+    } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

@@ -1,0 +1,14 @@
+-keepattributes *Annotation*,Signature,InnerClasses
+-keep class org.jaudiotagger.** { *; }
+-dontwarn org.jaudiotagger.**
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn javax.swing.**
+-dontwarn javax.xml.**
+-dontwarn org.w3c.**
+-dontwarn org.xml.**
+-dontwarn sun.**
+-dontwarn com.sun.**
+-dontwarn java.beans.**
+-dontwarn java.lang.management.**
+-keep class com.councilcj.speedchanger.PlaybackService { *; }

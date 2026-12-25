@@ -171,9 +171,9 @@ fun App(player: Player, set: Settings, initial: Uri?) {
         bottomBar = { Column {
             val now = track
             AnimatedVisibility(tab != 1 && now != null) { now?.let { MiniPlayer(player, it, playing, pos) { tab = 1 } } }
-            NavigationBar {
+            ShortNavigationBar {
                 listOf("Music" to Icons.Rounded.Folder, "Player" to Icons.Rounded.PlayCircle, "Settings" to Icons.Rounded.Settings).forEachIndexed { i, (n, ic) ->
-                    NavigationBarItem(tab == i, { tab = i }, { Icon(ic, null) }, label = { Text(n) }) } } } }
+                    ShortNavigationBarItem(tab == i, { tab = i }, { Icon(ic, null) }, { Text(n) }) } } } }
         ) { pad ->
         if (tab == 0) LibraryScreen(player, Modifier.padding(pad).graphicsLayer { scaleX = 1f - back * 0.1f; scaleY = scaleX; alpha = 1f - back * 0.3f }) { tab = 1 }
         else if (tab == 2) SettingsScreen(set, Modifier.padding(pad).graphicsLayer { scaleX = 1f - back * 0.1f; scaleY = scaleX; alpha = 1f - back * 0.3f })
@@ -258,7 +258,7 @@ fun App(player: Player, set: Settings, initial: Uri?) {
 }
 
 @Composable private fun Panel(corner: Int, content: @Composable ColumnScope.() -> Unit) =
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(corner.dp)) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content) }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(corner.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content) }
 @Composable private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) =
     Row(verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f)); Switch(on, set) }
 @Composable private fun Choices(all: List<Int>, sel: Int, label: (Int) -> String, set: (Int) -> Unit) =
