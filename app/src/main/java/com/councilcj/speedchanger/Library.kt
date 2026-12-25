@@ -33,8 +33,8 @@ class Settings(c: Context) {
         operator fun setValue(a: Any?, b: Any?, v: Int) { s.intValue = v; p.edit().putInt(k, v).apply() }
     }
     var theme by int("theme", 0); var accent by int("accent", 0); var amoled by int("amoled", 0)
-    var shape by int("shape", 0); var corner by int("corner", 36); var spin by int("spin", 1)
-    var gradient by int("gradient", 1); var xcurve by int("xcurve", 0); var xskip by int("xskip", 1); var wave by int("wave", 6); var artSize by int("artSize", 100); var spinSecs by int("spinSecs", 12); var extreme by int("extreme", 0); var eq by int("eq", 0); var bass by int("bass", 0); var crossfade by int("crossfade", 0)
+    var shape by int("shape", 0); var corner by int("corner2", 20); var spin by int("spin", 1)
+    var gradient by int("grad2", 60); var reduce by int("reduce", 0); var onboarded by int("onboarded", 0); var xcurve by int("xcurve", 0); var xskip by int("xskip", 1); var wave by int("wave", 6); var artSize by int("artSize", 100); var spinSecs by int("spinSecs", 12); var extreme by int("extreme", 0); var eq by int("eq", 0); var bass by int("bass", 0); var crossfade by int("crossfade", 0)
     fun sleep(min: Int) = p.edit().putLong("sleepAt", if (min == 0) 0 else System.currentTimeMillis() + min * 60000L).apply()
 }
 
@@ -109,7 +109,7 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
         player.setMediaItems(list.map(::item), i, 0); player.prepare(); player.play(); onPlay()
     }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search ${songs.size} songs") }, singleLine = true,
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search ${songs.size} songs") }, singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
             leadingIcon = { Icon(Icons.Rounded.Search, null) })
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
             listOf("Songs", "Artists", "Albums", "Folders", "Favorites", "Playlists").forEachIndexed { i, n -> ToggleButton(group == i, { group = i; open = null }) { Text(n) } }
@@ -156,10 +156,6 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
 
 val accents = listOf(Color.Unspecified, Color(0xFFD81B60), Color(0xFF7C4DFF), Color(0xFF1E88E5), Color(0xFF00897B), Color(0xFFF4511E))
 
-fun groupShape(i: Int, n: Int, big: Int = 24, small: Int = 6) = androidx.compose.foundation.shape.RoundedCornerShape(
-    topStart = (if (i == 0) big else small).dp, topEnd = (if (i == 0) big else small).dp,
-    bottomStart = (if (i == n - 1) big else small).dp, bottomEnd = (if (i == n - 1) big else small).dp)
-
 @Composable
 private fun Section(title: String, corner: Int, content: @Composable ColumnScope.() -> Unit) {
     Text(title, Modifier.padding(start = 8.dp, top = 12.dp), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
@@ -190,13 +186,15 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
             pick("Pure black in dark mode", listOf("Off", "On"), s.amoled) { s.amoled = it }
             pick("Cover shape", listOf("Cookie", "Circle", "Clover", "Sunny", "Square"), s.shape) { s.shape = it }
             pick("Spinning cover", listOf("Off", "On"), s.spin) { s.spin = it }
-            pick("Gradient background", listOf("Off", "On"), s.gradient) { s.gradient = it }
-            Column { Text("Card roundness ${s.corner}", style = MaterialTheme.typography.bodyLarge)
-                Slider(s.corner.toFloat(), { s.corner = it.roundToInt() }, valueRange = 0f..48f) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text("Gradient strength ${s.gradient}%", style = MaterialTheme.typography.bodyLarge)
+                ESlider(s.gradient.toFloat(), { s.gradient = it.roundToInt() }, 0f..100f, description = "Gradient strength") }
+            pick("Reduce motion", listOf("Off", "On"), s.reduce) { s.reduce = it }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text("Card roundness ${s.corner}", style = MaterialTheme.typography.bodyLarge)
+                ESlider(s.corner.toFloat(), { s.corner = it.roundToInt() }, 0f..48f, description = "Card roundness") }
         }
         Section("Transitions", s.corner) {
-            Column { Text(if (s.crossfade == 0) "Crossfade off" else "Crossfade ${s.crossfade} seconds", style = MaterialTheme.typography.bodyLarge)
-                Slider(s.crossfade.toFloat(), { s.crossfade = it.roundToInt() }, valueRange = 0f..20f, steps = 19) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(if (s.crossfade == 0) "Crossfade off" else "Crossfade ${s.crossfade} seconds", style = MaterialTheme.typography.bodyLarge)
+                ESlider(s.crossfade.toFloat(), { s.crossfade = it.roundToInt() }, 0f..20f, steps = 19, description = "Crossfade length") }
             if (s.crossfade > 0) {
                 pick("Fade curve", listOf("Equal power", "Linear", "Smooth S", "Dip"), s.xcurve) { s.xcurve = it }
                 pick("Crossfade when you skip", listOf("Off", "On"), s.xskip) { s.xskip = it }
@@ -212,7 +210,8 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
             pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
             pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
         }
-        Section("Your music", s.corner) { FilledTonalButton({ stats = true }) { Text("Listening stats") } }
-        Text("Speed Changer 7.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section("Your music", s.corner) { FilledTonalButton({ stats = true }) { Text("Listening stats") }
+            TextButton({ s.onboarded = 0 }) { Text("Replay the welcome tour") } }
+        Text("Speed Changer 8.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

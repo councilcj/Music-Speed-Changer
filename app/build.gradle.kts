@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.councilcj.speedchanger"
     compileSdk = 36
-    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 10; versionName = "7.0" }
+    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 11; versionName = "8.0" }
     signingConfigs {
         getByName("debug") { storeFile = file("debug.keystore") }
         create("release") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" }

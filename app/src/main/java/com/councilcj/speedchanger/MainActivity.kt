@@ -39,7 +39,6 @@ import kotlin.math.*
 class MainActivity : ComponentActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s); enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         controller = future
         val incoming = if (s == null) intent?.data else null
@@ -57,7 +56,10 @@ class MainActivity : ComponentActivity() {
                     secondaryContainer = box, onSecondaryContainer = onBox, tertiary = main, tertiaryContainer = box, onTertiaryContainer = onBox) }
             if (dark && set.amoled == 1) colors = colors.copy(background = Color.Black, surface = Color.Black)
             MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive()) {
-                player?.let { App(it, set, incoming) } ?: Box(Modifier.fillMaxSize(), Alignment.Center) { ContainedLoadingIndicator() }
+                AppBackground(set.gradient, set.reduce == 1) {
+                    if (set.onboarded == 0) Onboarding(set) { set.onboarded = 1 }
+                    else player?.let { App(it, set, incoming) } ?: Box(Modifier.fillMaxSize(), Alignment.Center) { ContainedLoadingIndicator() }
+                }
             }
         }
     }
@@ -167,11 +169,11 @@ fun App(player: Player, set: Settings, initial: Uri?) {
     PredictiveBackHandler(tab != 1) { events ->
         try { events.collect { back = it.progress }; tab = 1 } finally { back = 0f }
     }
-    Scaffold(snackbarHost = { SnackbarHost(snack) },
+    Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snack) },
         bottomBar = { Column {
             val now = track
             AnimatedVisibility(tab != 1 && now != null) { now?.let { MiniPlayer(player, it, playing, pos) { tab = 1 } } }
-            ShortNavigationBar {
+            ShortNavigationBar(containerColor = cs.surfaceContainer.copy(alpha = 0.94f)) {
                 listOf("Music" to Icons.Rounded.Folder, "Player" to Icons.Rounded.PlayCircle, "Settings" to Icons.Rounded.Settings).forEachIndexed { i, (n, ic) ->
                     ShortNavigationBarItem(tab == i, { tab = i }, { Icon(ic, null) }, { Text(n) }) } } } }
         ) { pad ->
@@ -182,61 +184,61 @@ fun App(player: Player, set: Settings, initial: Uri?) {
             { picker.launch(arrayOf("audio/*")) }) { sheet = true }
     }
     val t = track
-    if (sheet && t != null) ModalBottomSheet({ sheet = false }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+    if (sheet && t != null) ModalBottomSheet({ sheet = false }, containerColor = cs.surfaceContainerLow) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), Arrangement.spacedBy(12.dp)) {
+            Text("Sound studio", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineMediumEmphasized)
+            val top = if (set.extreme == 1) 8f else 3f; val bottom = if (set.extreme == 1) 0.05f else 0.25f
             Panel(set.corner) {
-                Text("%.2f×".format(speed), style = MaterialTheme.typography.displayLargeEmphasized, fontWeight = FontWeight.Black, color = cs.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledIconButton({ speed = ((speed * 100).roundToInt() - 1).coerceAtLeast(if (set.extreme == 1) 5 else 25) / 100f }) { Icon(Icons.Rounded.Remove, "Slower") }
-                    Slider(speed, { speed = (it * 100).roundToInt() / 100f }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = if (set.extreme == 1) 0.05f..8f else 0.25f..3f)
-                    FilledIconButton({ speed = ((speed * 100).roundToInt() + 1).coerceAtMost(if (set.extreme == 1) 800 else 300) / 100f }) { Icon(Icons.Rounded.Add, "Faster") }
+                    Text("%.2f×".format(speed), Modifier.weight(1f), style = MaterialTheme.typography.displayMediumEmphasized, color = cs.primary)
+                    FilledTonalIconButton({ speed = ((speed * 100).roundToInt() - 1).coerceAtLeast((bottom * 100).roundToInt()) / 100f }, Modifier.size(56.dp)) { Icon(Icons.Rounded.Remove, "Slower") }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalIconButton({ speed = ((speed * 100).roundToInt() + 1).coerceAtMost((top * 100).roundToInt()) / 100f }, Modifier.size(56.dp)) { Icon(Icons.Rounded.Add, "Faster") }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                ESlider(speed, { speed = (it * 100).roundToInt() / 100f }, bottom..top, description = "Playback speed")
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     listOf("Slowed" to 0.85f, "Normal" to 1f, "Sped up" to 1.25f, "Nightcore" to 1.35f, "Half" to 0.5f, "Double" to 2f).forEach { (n, v) ->
                         ToggleButton(speed == v, { speed = v; if (n == "Slowed" || n == "Nightcore") tape = true; if (n == "Normal") semis = 0f }) { Text(n) } } }
                 Toggle("Tape mode (pitch follows speed)", tape) { tape = it }
-                AnimatedVisibility(!tape) { Column {
-                    Text("Pitch %+d semitones".format(semis.roundToInt()))
-                    Slider(semis, { semis = it.roundToInt().toFloat() }, valueRange = -12f..12f) } }
+                AnimatedVisibility(!tape) { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Pitch %+d semitones".format(semis.roundToInt()), style = MaterialTheme.typography.titleMedium)
+                    ESlider(semis, { semis = it.roundToInt().toFloat() }, -12f..12f, steps = 23, description = "Pitch in semitones") } }
             }
             Panel(set.corner) {
                 val prefs = c.getSharedPreferences("s", 0)
                 var verb by remember { mutableIntStateOf(prefs.getInt("reverb", 0)) }
                 fun reverbTo(v: Int) { verb = v; prefs.edit().putInt("reverb", v).apply() }
                 Text("Reverb $verb%", style = MaterialTheme.typography.titleLargeEmphasized)
-                Slider(verb.toFloat(), { reverbTo(it.roundToInt()) }, valueRange = 0f..100f)
-                Button({ speed = 0.85f; tape = true; reverbTo(45) }) { Text("Slowed + reverb") }
-                TextButton({ speed = 1f; tape = false; semis = 0f; reverbTo(0) }) { Text("Reset sound") }
+                ESlider(verb.toFloat(), { reverbTo(it.roundToInt()) }, 0f..100f, description = "Reverb amount")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ speed = 0.85f; tape = true; reverbTo(45) }) { Text("Slowed + reverb") }
+                    TextButton({ speed = 1f; tape = false; semis = 0f; reverbTo(0) }) { Text("Reset sound") } }
             }
             Panel(set.corner) {
-                Text("High-quality render", style = MaterialTheme.typography.titleLargeEmphasized)
+                Text("Render to a file", style = MaterialTheme.typography.titleLargeEmphasized)
                 Choices(listOf(0, 1), if (vari) 1 else 0, { if (it == 0) "Quality" else "Varispeed" }) { vari = it == 1 }
                 val orig = t.details.firstOrNull { it.first == "Sample rate" }?.second?.substringBefore(' ')?.toIntOrNull() ?: 44100
                 if (vari) {
                     val target = if (custom.isEmpty()) orig * vSpeed else rate.toFloat()
                     val x = target / orig
                     Text("Varispeed changes the file's actual sample rate, so speed and pitch move together like tape. " +
-                        "Original: $orig Hz. Saved at ${target.roundToInt()} Hz, which plays at %.3f× (%+.1f semitones).".format(x, 12 * log2(x)))
+                        "Original: $orig Hz. Saved at ${target.roundToInt()} Hz, which plays at %.3f× (%+.1f semitones).".format(x, 12 * log2(x)), style = MaterialTheme.typography.bodyMedium)
                     Text("%.2f×".format(if (custom.isEmpty()) vSpeed else rate.toFloat() / orig), style = MaterialTheme.typography.displaySmallEmphasized, color = cs.primary)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        FilledIconButton({ custom = ""; vSpeed = ((vSpeed * 100).roundToInt() - 1).coerceAtLeast(if (set.extreme == 1) 5 else 25) / 100f }) { Icon(Icons.Rounded.Remove, "Slower") }
-                        Slider(vSpeed, { custom = ""; vSpeed = (it * 100).roundToInt() / 100f }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = if (set.extreme == 1) 0.05f..8f else 0.25f..3f)
-                        FilledIconButton({ custom = ""; vSpeed = ((vSpeed * 100).roundToInt() + 1).coerceAtMost(if (set.extreme == 1) 800 else 300) / 100f }) { Icon(Icons.Rounded.Add, "Faster") }
-                    }
+                    ESlider(vSpeed, { custom = ""; vSpeed = (it * 100).roundToInt() / 100f }, bottom..top, description = "Varispeed amount")
                     TextButton({ custom = ""; vSpeed = speed }) { Text("Match the playback speed") }
-                } else Text("Takes its time and saves a new WAV. Output sample rate:")
-                if (!vari) Choices(listOf(0, 22050, 44100, 48000, 96000), rate, { if (it == 0) (if (vari) "From slider" else "Original") else "${it / 1000.0}k" }) { rate = it; custom = "" }
+                } else Text("Takes its time and saves a new WAV. Output sample rate:", style = MaterialTheme.typography.bodyMedium)
+                if (!vari) Choices(listOf(0, 22050, 44100, 48000, 96000), rate, { if (it == 0) "Original" else "${it / 1000.0}k" }) { rate = it; custom = "" }
                 OutlinedTextField(custom, { v -> custom = v.filter(Char::isDigit).take(6); rate = custom.toIntOrNull() ?: 0 }, Modifier.fillMaxWidth(),
-                    label = { Text(if (vari) "Or type an exact rate in Hz (optional)" else "Custom rate in Hz, 8000 to 384000") }, singleLine = true,
+                    label = { Text(if (vari) "Or type an exact rate in Hz (optional)" else "Custom rate in Hz, 8000 to 384000") }, singleLine = true, shape = RoundedCornerShape(16.dp),
                     isError = custom.isNotEmpty() && rate !in (if (vari) 2000..768000 else 8000..384000),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 Choices(listOf(16, 24), bits, { "$it-bit" }) { bits = it }
                 Toggle("Normalize volume", norm) { norm = it }
                 val p = progress
-                if (p == null) Button(enabled = custom.isEmpty() || rate in (if (vari) 2000..768000 else 8000..384000), onClick = { saver.launch("${t.title} (%.2fx).wav".format(speed)) }, modifier = Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes()) {
-                    Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Render and save") }
-                else { ContainedLoadingIndicator(Modifier.size(72.dp).align(Alignment.CenterHorizontally))
-                    Text("$stage ${(p * 100).toInt()}%"); LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth()) }
+                if (p == null) Button(enabled = custom.isEmpty() || rate in (if (vari) 2000..768000 else 8000..384000), onClick = { saver.launch("${t.title} (%.2fx).wav".format(speed)) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)) { Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Render and save") }
+                else { ContainedLoadingIndicator(Modifier.size(48.dp).align(Alignment.CenterHorizontally))
+                    Text("$stage ${(p * 100).toInt()}%", style = MaterialTheme.typography.titleMedium); LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth()) }
             }
             Panel(set.corner) {
                 Text("About this file", style = MaterialTheme.typography.titleLargeEmphasized)
@@ -258,8 +260,8 @@ fun App(player: Player, set: Settings, initial: Uri?) {
 }
 
 @Composable private fun Panel(corner: Int, content: @Composable ColumnScope.() -> Unit) =
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(corner.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content) }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(corner.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), content = content) }
 @Composable private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) =
     Row(verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f)); Switch(on, set) }
 @Composable private fun Choices(all: List<Int>, sel: Int, label: (Int) -> String, set: (Int) -> Unit) =
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { all.forEach { v -> ToggleButton(sel == v, { set(v) }) { Text(label(v)) } } }
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { all.forEach { v -> ToggleButton(sel == v, { set(v) }) { Text(label(v)) } } }
