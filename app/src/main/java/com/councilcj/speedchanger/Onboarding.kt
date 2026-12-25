@@ -93,8 +93,8 @@ fun Onboarding(set: Settings, onFinish: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             PageDots(pager.currentPage, count)
-            if (last) ExtendedFloatingActionButton(onFinish, icon = { Icon(Icons.Rounded.PlayArrow, null) }, text = { Text("Get started") })
-            else FilledIconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Next") }
+            if (last) ExtendedFloatingActionButton(onFinish) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Get started") }
+            else FilledIconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, Modifier.size(56.dp)) { Icon(Icons.Rounded.ArrowForward, "Next") }
         }
     }
 }
