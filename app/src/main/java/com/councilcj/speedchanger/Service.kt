@@ -48,7 +48,7 @@ class PlaybackService : MediaSessionService() {
                 val left = if (sleep > 0) sleep - System.currentTimeMillis() else Long.MAX_VALUE
                 val v = if (left < 8000) (left / 8000f).coerceIn(0f, 1f) else 1f
                 if (main.volume != v) main.volume = v
-                if (cross > 0 && main.isPlaying && main.mediaItemCount > 1 && main.duration > cross * 3
+                if (cross > 0 && main.isPlaying && main.mediaItemCount > 1 && main.hasNextMediaItem() && main.duration > cross * 3
                     && main.repeatMode != Player.REPEAT_MODE_ONE) {
                     val rem = ((main.duration - main.currentPosition) / main.playbackParameters.speed).toLong()
                     if (rem in 150..(cross + LEAD)) begin(main.currentMediaItem!!, main.currentPosition, cross, true)
