@@ -37,7 +37,11 @@ class PlaybackService : MediaSessionService() {
         if (want != fx) { fx = want
             runCatching { eq?.let { q -> if (want.first > 0) q.usePreset((want.first - 1).toShort()); q.enabled = want.first > 0 } }
             runCatching { bass?.let { b -> b.setStrength((want.second * 333).toShort()); b.enabled = want.second > 0 } } }
-        reverb.amount = prefs.getInt("reverb", 0) / 100f
+        val wasStudio = Studio.on
+        Studio.read(prefs, main.playbackParameters.speed)
+        // switching engines needs a pipeline flush; a seek to the same spot does that
+        if (wasStudio != Studio.on && main.mediaItemCount > 0) main.seekTo(main.currentPosition)
+        reverb.amount = if (Studio.on) 0f else prefs.getInt("reverb", 0) / 100f   // the Studio graph has its own reverb
         val a = prefs.getLong("a", -1); val b = prefs.getLong("b", -1)
         if (a >= 0 && b > a && main.currentPosition >= b) main.seekTo(a)
         if (main.isPlaying && ++ticks >= 25) { ticks = 0; val st = getSharedPreferences("stats", MODE_PRIVATE)
@@ -46,7 +50,7 @@ class PlaybackService : MediaSessionService() {
         val now = SystemClock.elapsedRealtime(); val dt = now - lastTick; lastTick = now
         reverbTail.amount = reverb.amount
         if (++rootTicks >= 125) { rootTicks = 0; RootHelper.update(this@PlaybackService, main.isPlaying) }
-        val live = if (prefs.getBoolean("x_master", false) && prefs.getBoolean("x_live", false)) masterArray(prefs, main.playbackParameters.speed) else null
+        val live = if (!Studio.on && prefs.getBoolean("x_master", false) && prefs.getBoolean("x_live", false)) masterArray(prefs, main.playbackParameters.speed) else null
         if (live == null) { masterMain.params = null; masterTail.params = null }
         else if (masterMain.params?.contentEquals(live) != true) { masterMain.params = live; masterTail.params = live }
         when (fade) {
@@ -146,6 +150,8 @@ class PlaybackService : MediaSessionService() {
             override fun onEvents(p: Player, events: Player.Events) = PlayerWidget.push(this@PlaybackService, p)
         })
         val saved = getSharedPreferences("s", MODE_PRIVATE)
+        Studio.failed = false
+        Studio.read(saved, saved.getFloat("speed", 1f))
         main.playbackParameters = PlaybackParameters(saved.getFloat("speed", 1f), saved.getFloat("pitch", 1f))
         main.repeatMode = Player.REPEAT_MODE_ALL
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

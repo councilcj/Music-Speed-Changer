@@ -207,6 +207,7 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
             }
         }
         Section("Sound", s.corner) {
+            StudioEngineSettings()
             pick("Equalizer", listOf("Off", "Normal", "Classical", "Dance", "Flat", "Folk", "Heavy metal", "Hip hop", "Jazz", "Pop", "Rock"), s.eq) { s.eq = it }
             pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
             pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
@@ -214,6 +215,6 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
         RootSection(s.corner)
         Section("Your music", s.corner) { FilledTonalButton({ stats = true }) { Text("Listening stats") }
             TextButton({ s.onboarded = 0 }) { Text("Replay the welcome tour") } }
-        Text("Speed Changer 10.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Speed Changer 11.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
