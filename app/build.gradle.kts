@@ -6,7 +6,9 @@ plugins {
 android {
     namespace = "com.councilcj.speedchanger"
     compileSdk = 36
-    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 11; versionName = "8.0" }
+    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 12; versionName = "9.0"; ndk { abiFilters += "arm64-v8a" } }
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     signingConfigs {
         getByName("debug") { storeFile = file("debug.keystore") }
         create("release") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" }

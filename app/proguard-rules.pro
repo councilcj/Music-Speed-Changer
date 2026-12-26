@@ -12,3 +12,6 @@
 -dontwarn java.beans.**
 -dontwarn java.lang.management.**
 -keep class com.councilcj.speedchanger.PlaybackService { *; }
+-keep class com.councilcj.speedchanger.Native { *; }
+-keep interface com.councilcj.speedchanger.Progress { *; }
+-keepclassmembers class * implements com.councilcj.speedchanger.Progress { *; }

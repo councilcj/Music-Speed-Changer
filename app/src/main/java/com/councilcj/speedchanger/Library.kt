@@ -212,6 +212,6 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
         }
         Section("Your music", s.corner) { FilledTonalButton({ stats = true }) { Text("Listening stats") }
             TextButton({ s.onboarded = 0 }) { Text("Replay the welcome tour") } }
-        Text("Speed Changer 8.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Speed Changer 9.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

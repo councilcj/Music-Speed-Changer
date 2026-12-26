@@ -136,34 +136,6 @@ fun App(player: Player, set: Settings, initial: Uri?) {
         LaunchedEffect(Unit) { while (true) { playing = player.isPlaying; current = player.currentMediaItem?.mediaId
         if (player.duration > 0) pos = player.currentPosition.toFloat() / player.duration; delay(100) } }
     val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(::open) }
-    val saver = rememberLauncherForActivityResult(CreateDocument("audio/wav")) { dst ->
-        val t = track ?: return@rememberLauncherForActivityResult; if (dst == null) return@rememberLauncherForActivityResult
-        val s = speed.toDouble(); val p = pitch.toDouble()
-        player.pause()
-        scope.launch {
-            try { withContext(Dispatchers.Default) {
-                fun step(name: String): (Float) -> Unit = { stage = name; progress = it }
-                val pcm = decode(c, t.uri, step("Decoding"))
-                val reverbAmt = c.getSharedPreferences("s", 0).getInt("reverb", 0) / 100f
-                val out: Array<FloatArray>; val outRate: Int
-                if (vari) {
-                    // Varispeed: keep every sample, just stamp a different sample rate on the file.
-                    outRate = (if (custom.isEmpty()) (pcm.rate * vSpeed).roundToInt() else rate).coerceIn(2000, 768000)
-                    out = addReverb(pcm.ch, outRate, reverbAmt)
-                } else {
-                    outRate = if (rate == 0) pcm.rate else rate.coerceIn(8000, 384000)
-                    val st = stretch(pcm.ch, p / s, step("Stretching time"))
-                    val dry = st.map { resample(it, p * pcm.rate / outRate, step("Resampling")) }.toTypedArray()
-                    out = addReverb(dry, outRate, reverbAmt)
-                }
-                stage = "Saving"
-                c.contentResolver.openOutputStream(dst, "wt")!!.use { writeWav(it, out, outRate, bits, norm) }
-            }; say("Saved your new track") }
-            catch (e: OutOfMemoryError) { say("This file is too long to render on this phone.") }
-            catch (e: Exception) { say("Render failed: ${e.message}") }
-            progress = null
-        }
-    }
     val cs = MaterialTheme.colorScheme
     var back by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(tab != 1) { events ->
@@ -214,32 +186,7 @@ fun App(player: Player, set: Settings, initial: Uri?) {
                     Button({ speed = 0.85f; tape = true; reverbTo(45) }) { Text("Slowed + reverb") }
                     TextButton({ speed = 1f; tape = false; semis = 0f; reverbTo(0) }) { Text("Reset sound") } }
             }
-            Panel(set.corner) {
-                Text("Render to a file", style = MaterialTheme.typography.titleLargeEmphasized)
-                Choices(listOf(0, 1), if (vari) 1 else 0, { if (it == 0) "Quality" else "Varispeed" }) { vari = it == 1 }
-                val orig = t.details.firstOrNull { it.first == "Sample rate" }?.second?.substringBefore(' ')?.toIntOrNull() ?: 44100
-                if (vari) {
-                    val target = if (custom.isEmpty()) orig * vSpeed else rate.toFloat()
-                    val x = target / orig
-                    Text("Varispeed changes the file's actual sample rate, so speed and pitch move together like tape. " +
-                        "Original: $orig Hz. Saved at ${target.roundToInt()} Hz, which plays at %.3f× (%+.1f semitones).".format(x, 12 * log2(x)), style = MaterialTheme.typography.bodyMedium)
-                    Text("%.2f×".format(if (custom.isEmpty()) vSpeed else rate.toFloat() / orig), style = MaterialTheme.typography.displaySmallEmphasized, color = cs.primary)
-                    ESlider(vSpeed, { custom = ""; vSpeed = (it * 100).roundToInt() / 100f }, bottom..top, description = "Varispeed amount")
-                    TextButton({ custom = ""; vSpeed = speed }) { Text("Match the playback speed") }
-                } else Text("Takes its time and saves a new WAV. Output sample rate:", style = MaterialTheme.typography.bodyMedium)
-                if (!vari) Choices(listOf(0, 22050, 44100, 48000, 96000), rate, { if (it == 0) "Original" else "${it / 1000.0}k" }) { rate = it; custom = "" }
-                OutlinedTextField(custom, { v -> custom = v.filter(Char::isDigit).take(6); rate = custom.toIntOrNull() ?: 0 }, Modifier.fillMaxWidth(),
-                    label = { Text(if (vari) "Or type an exact rate in Hz (optional)" else "Custom rate in Hz, 8000 to 384000") }, singleLine = true, shape = RoundedCornerShape(16.dp),
-                    isError = custom.isNotEmpty() && rate !in (if (vari) 2000..768000 else 8000..384000),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-                Choices(listOf(16, 24), bits, { "$it-bit" }) { bits = it }
-                Toggle("Normalize volume", norm) { norm = it }
-                val p = progress
-                if (p == null) Button(enabled = custom.isEmpty() || rate in (if (vari) 2000..768000 else 8000..384000), onClick = { saver.launch("${t.title} (%.2fx).wav".format(speed)) },
-                    modifier = Modifier.fillMaxWidth().height(56.dp)) { Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Render and save") }
-                else { ContainedLoadingIndicator(Modifier.size(48.dp).align(Alignment.CenterHorizontally))
-                    Text("$stage ${(p * 100).toInt()}%", style = MaterialTheme.typography.titleMedium); LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth()) }
-            }
+            StudioPanel(t, speed, pitch, set.corner)
             Panel(set.corner) {
                 Text("About this file", style = MaterialTheme.typography.titleLargeEmphasized)
                 t.details.forEach { (k, v) -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) { Text(k, color = cs.onSurfaceVariant); Spacer(Modifier.weight(1f)); Text(v) } }

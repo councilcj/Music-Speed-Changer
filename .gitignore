@@ -1,2 +1,5 @@
 .gradle/
 build/
+native_tests/t_dsp
+native_tests/t_io
+native_tests/t_mem

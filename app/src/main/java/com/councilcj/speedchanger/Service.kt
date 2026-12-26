@@ -18,6 +18,8 @@ class PlaybackService : MediaSessionService() {
     private var fadeStart = 0L; private var fadeMs = 0L; private var waitStart = 0L; private var lastTick = 0L
     private var internalSeek = false
     private val reverbTail = ReverbProcessor()
+    private val masterMain = MasterProcessor()
+    private val masterTail = MasterProcessor()
 
     private var eq: android.media.audiofx.Equalizer? = null
     private var bass: android.media.audiofx.BassBoost? = null
@@ -42,6 +44,9 @@ class PlaybackService : MediaSessionService() {
         val cross = prefs.getInt("crossfade", 0) * 1000L
         val now = SystemClock.elapsedRealtime(); val dt = now - lastTick; lastTick = now
         reverbTail.amount = reverb.amount
+        val live = if (prefs.getBoolean("x_master", false) && prefs.getBoolean("x_live", false)) masterArray(prefs, main.playbackParameters.speed) else null
+        if (live == null) { masterMain.params = null; masterTail.params = null }
+        else if (masterMain.params?.contentEquals(live) != true) { masterMain.params = live; masterTail.params = live }
         when (fade) {
             Fade.IDLE -> {
                 // Gentle volume ramp for the last seconds of a sleep timer.
@@ -104,13 +109,13 @@ class PlaybackService : MediaSessionService() {
         val attrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         val factory = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: android.content.Context, float: Boolean, params: Boolean) =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(reverb)).build()
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context).setAudioProcessorChain(StudioChain(reverb, masterMain)).build()
         }
         main = ExoPlayer.Builder(this, factory).setAudioAttributes(attrs, true).setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL).build()
         val tailFactory = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: android.content.Context, float: Boolean, params: Boolean) =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(reverbTail)).build()
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context).setAudioProcessorChain(StudioChain(reverbTail, masterTail)).build()
         }
         tail = ExoPlayer.Builder(this, tailFactory).setAudioAttributes(attrs, false).build()
         val sid = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).generateAudioSessionId()
