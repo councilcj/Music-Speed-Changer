@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.councilcj.speedchanger"
     compileSdk = 36
-    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 12; versionName = "9.0"; ndk { abiFilters += "arm64-v8a" } }
+    defaultConfig { applicationId = "com.councilcj.speedchanger"; minSdk = 26; targetSdk = 35; versionCode = 13; versionName = "10.0"; ndk { abiFilters += "arm64-v8a" } }
     ndkVersion = "27.2.12479018"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     signingConfigs {
@@ -21,7 +21,7 @@ android {
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    packaging { resources.excludes += "META-INF/*" }
+    packaging { resources.excludes += "META-INF/*"; jniLibs.useLegacyPackaging = true }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))

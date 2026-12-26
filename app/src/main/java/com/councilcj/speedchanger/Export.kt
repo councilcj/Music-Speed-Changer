@@ -90,6 +90,7 @@ class ExportService : Service() {
         nm.createNotificationChannel(NotificationChannel("export", "Exports", NotificationManager.IMPORTANCE_LOW))
         startForeground(77, note(0))
         ExportState.running = true; ExportState.cancel = false; ExportState.message = null; ExportState.eta = ""; started = SystemClock.elapsedRealtime()
+        RootHelper.update(this, false)
         val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "speed:export").apply { acquire(6 * 3600_000L) }
         Thread {
             var result: String
@@ -99,6 +100,7 @@ class ExportService : Service() {
                 result = if (e is Cancelled || ExportState.cancel) "Render cancelled" else "Render failed: ${e.message}"
             } finally { File(cacheDir, "render.f32").delete(); File(cacheDir, "render.wav").delete(); if (wake.isHeld) wake.release() }
             ExportState.message = result; ExportState.running = false
+            RootHelper.update(this, false)
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
         }.start()
         return START_NOT_STICKY

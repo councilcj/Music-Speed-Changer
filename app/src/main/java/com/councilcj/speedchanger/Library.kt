@@ -156,8 +156,9 @@ fun LibraryScreen(player: Player, modifier: Modifier, onPlay: () -> Unit) {
 
 val accents = listOf(Color.Unspecified, Color(0xFFD81B60), Color(0xFF7C4DFF), Color(0xFF1E88E5), Color(0xFF00897B), Color(0xFFF4511E))
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Section(title: String, corner: Int, content: @Composable ColumnScope.() -> Unit) {
+fun Section(title: String, corner: Int, content: @Composable ColumnScope.() -> Unit) {
     Text(title, Modifier.padding(start = 8.dp, top = 12.dp), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
     Card(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(corner.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
@@ -210,8 +211,9 @@ fun SettingsScreen(s: Settings, modifier: Modifier) {
             pick("Bass boost", listOf("Off", "Low", "Medium", "High"), s.bass) { s.bass = it }
             pick("Sleep timer", listOf("Off", "15 min", "30 min", "60 min"), sleep) { sleep = it; s.sleep(listOf(0, 15, 30, 60)[it]) }
         }
+        RootSection(s.corner)
         Section("Your music", s.corner) { FilledTonalButton({ stats = true }) { Text("Listening stats") }
             TextButton({ s.onboarded = 0 }) { Text("Replay the welcome tour") } }
-        Text("Speed Changer 9.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Speed Changer 10.0", Modifier.clickable { taps++ }.padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

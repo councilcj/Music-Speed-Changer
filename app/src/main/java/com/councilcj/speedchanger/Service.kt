@@ -27,6 +27,7 @@ class PlaybackService : MediaSessionService() {
 
     private val reverb = ReverbProcessor()
     private var ticks = 0
+    private var rootTicks = 0
 
     private val tick = object : Runnable { override fun run() {
         val prefs = getSharedPreferences("s", MODE_PRIVATE)
@@ -44,6 +45,7 @@ class PlaybackService : MediaSessionService() {
         val cross = prefs.getInt("crossfade", 0) * 1000L
         val now = SystemClock.elapsedRealtime(); val dt = now - lastTick; lastTick = now
         reverbTail.amount = reverb.amount
+        if (++rootTicks >= 125) { rootTicks = 0; RootHelper.update(this@PlaybackService, main.isPlaying) }
         val live = if (prefs.getBoolean("x_master", false) && prefs.getBoolean("x_live", false)) masterArray(prefs, main.playbackParameters.speed) else null
         if (live == null) { masterMain.params = null; masterTail.params = null }
         else if (masterMain.params?.contentEquals(live) != true) { masterMain.params = live; masterTail.params = live }
@@ -140,6 +142,7 @@ class PlaybackService : MediaSessionService() {
                     else if (fade != Fade.IDLE) endFade()
                 } else if (fade != Fade.IDLE) endFade()    // seeking inside a song cancels any fade
             }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { RootHelper.update(this@PlaybackService, isPlaying) }
             override fun onEvents(p: Player, events: Player.Events) = PlayerWidget.push(this@PlaybackService, p)
         })
         val saved = getSharedPreferences("s", MODE_PRIVATE)
@@ -159,5 +162,5 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onGetSession(c: MediaSession.ControllerInfo) = session
     override fun onTaskRemoved(rootIntent: Intent?) { if (!main.playWhenReady || main.mediaItemCount == 0) stopSelf() }
-    override fun onDestroy() { handler.removeCallbacks(tick); session?.release(); eq?.release(); bass?.release(); main.release(); tail.release(); super.onDestroy() }
+    override fun onDestroy() { RootHelper.update(this, false); handler.removeCallbacks(tick); session?.release(); eq?.release(); bass?.release(); main.release(); tail.release(); super.onDestroy() }
 }

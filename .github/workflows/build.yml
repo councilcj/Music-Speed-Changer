@@ -12,6 +12,8 @@ jobs:
         with: { gradle-version: "8.11.1" }
       - name: DSP unit tests
         run: cd native_tests && g++ -std=c++17 -O2 t_dsp.cpp -o t_dsp && ./t_dsp && g++ -std=c++17 -O2 t_io.cpp -o t_io && (which ffmpeg || sudo apt-get install -y -qq ffmpeg) && ./t_io
+      - name: Root helper tests
+        run: g++ -std=c++17 -O2 app/src/main/cpp/roothelper.cpp -o /tmp/roothelper && sudo python3 native_tests/t_root.py /tmp/roothelper
       - name: Install NDK
         run: |
           SDK=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
