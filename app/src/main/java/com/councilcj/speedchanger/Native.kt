@@ -23,6 +23,10 @@ object Native {
     external fun masterSet(h: Long, params: DoubleArray)
     external fun masterProcess(h: Long, pcm: ShortArray, frames: Int)
     external fun masterDestroy(h: Long)
+    external fun liveCreate(cfg: DoubleArray): Long
+    external fun liveProcess(h: Long, pcm: ShortArray, frames: Int, end: Boolean): ShortArray
+    external fun liveSet(h: Long, reverb: Double, master: DoubleArray)
+    external fun liveDestroy(h: Long)
 }
 
 /** enabled, auto, hpf, mud, air, low, pres, ms, sHpf, limiter, ceiling, speed */
@@ -61,10 +65,18 @@ class MasterProcessor : BaseAudioProcessor() {
 /** reverb (pre-speed, as before) -> Sonic speed/pitch -> master compensation. */
 class StudioChain(pre: AudioProcessor, post: AudioProcessor) : AudioProcessorChain {
     private val sonic = SonicAudioProcessor()
-    private val all = arrayOf(pre, sonic, post)
+    private val studio = StudioProcessor()
+    private val all = arrayOf(pre, sonic, studio, post)
     override fun getAudioProcessors(): Array<AudioProcessor> = all
-    override fun applyPlaybackParameters(p: PlaybackParameters): PlaybackParameters { sonic.setSpeed(p.speed); sonic.setPitch(p.pitch); return p }
+    // Exactly one of the two speed stages is engaged.
+    override fun applyPlaybackParameters(p: PlaybackParameters): PlaybackParameters {
+        val useStudio = Studio.on
+        studio.active = useStudio; studio.speed = p.speed; studio.pitch = p.pitch
+        sonic.setSpeed(if (useStudio) 1f else p.speed); sonic.setPitch(if (useStudio) 1f else p.pitch)
+        return p
+    }
     override fun applySkipSilenceEnabled(enabled: Boolean) = false
-    override fun getMediaDuration(playoutDuration: Long) = sonic.getMediaDuration(playoutDuration)
+    override fun getMediaDuration(playoutDuration: Long) =
+        if (studio.active) (playoutDuration * studio.speed.toDouble()).toLong() else sonic.getMediaDuration(playoutDuration)
     override fun getSkippedOutputFrameCount() = 0L
 }

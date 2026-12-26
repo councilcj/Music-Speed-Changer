@@ -59,4 +59,14 @@ static void stretchTests() {
     printf("  speed %.2f FFT %5d: reset off %.1f%%, reset on %.1f%%\n", sp, fft, res[0], res[1]);
   }
 }
-int main() { resamplerTests(); stretchTests(); printf("\n%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail); return g_fail != 0; }
+static void stereoTests() {
+  printf("== Stereo channels stay independent (different tone on each side) ==\n");
+  for (double sp : {0.5, 0.85, 2.0, 8.0}) {
+    RenderConfig rc; rc.channels = 2; rc.speed = rc.pitch = sp; rc.bits = 32; size_t n = 44100 * 4;
+    auto l = sine(n, 440, 44100, 0.5), r = sine(n, 1770, 44100, 0.3); auto st = runRender(rc, {l, r});
+    rc.channels = 1; auto ml = runRender(rc, {l}), mr = runRender(rc, {r});
+    bool ok = st[0] == ml[0] && st[1] == mr[0];
+    CHECK(ok, "speed %.2f: left and right are bit-identical to their mono renders", sp);
+  }
+}
+int main() { stereoTests(); resamplerTests(); stretchTests(); printf("\n%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail); return g_fail != 0; }

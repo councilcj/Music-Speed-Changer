@@ -11,11 +11,15 @@ static MasterParams parseMaster(const double* a) {
 }
 struct Job { FILE* spool = nullptr; std::unique_ptr<Render> r; ~Job() { r.reset(); if (spool) fclose(spool); } };
 
-JF(jlong, create)(JNIEnv* e, jobject, jdoubleArray cfg, jstring path) {
+static RenderConfig parseConfig(JNIEnv* e, jdoubleArray cfg) {
   double a[26]; e->GetDoubleArrayRegion(cfg, 0, 26, a);
   RenderConfig c; c.channels = (int)a[0]; c.srcRate = (int)a[1]; c.outRate = (int)a[2]; c.headerRate = (int)a[3]; c.speed = a[4]; c.pitch = a[5];
   c.quality = (int)a[6]; c.fft = (int)a[7]; c.reverb = a[8]; c.reverbPre = a[9] > 0.5; c.tailSec = a[10]; c.master = parseMaster(a + 11);
   c.bits = (int)a[23]; c.dither = a[24] > 0.5; c.normalize = a[25] > 0.5;
+  return c;
+}
+JF(jlong, create)(JNIEnv* e, jobject, jdoubleArray cfg, jstring path) {
+  RenderConfig c = parseConfig(e, cfg);
   const char* s = e->GetStringUTFChars(path, nullptr); auto* j = new Job(); j->spool = fopen(s, "wb+"); e->ReleaseStringUTFChars(path, s);
   if (!j->spool) { delete j; return 0; }
   j->r.reset(new Render(c, j->spool)); return (jlong)(intptr_t)j;
@@ -49,3 +53,16 @@ JF(void, masterProcess)(JNIEnv* e, jobject, jlong h, jshortArray data, jint fram
   e->ReleaseShortArrayElements(data, p, 0);
 }
 JF(void, masterDestroy)(JNIEnv*, jobject, jlong h) { delete live(h); }
+
+// ---- Studio Engine: the export graph run in real time ----
+#include "livegraph.h"
+static dsp::LiveGraph* lg(jlong h) { return (LiveGraph*)(intptr_t)h; }
+JF(jlong, liveCreate)(JNIEnv* e, jobject, jdoubleArray cfg) { return (jlong)(intptr_t) new LiveGraph(parseConfig(e, cfg)); }
+JF(jshortArray, liveProcess)(JNIEnv* e, jobject, jlong h, jshortArray in, jint frames, jboolean end) {
+  LiveGraph* g = lg(h); jshort* p = e->GetShortArrayElements(in, nullptr); g->process(p, (size_t)frames, end); e->ReleaseShortArrayElements(in, p, JNI_ABORT);
+  jshortArray out = e->NewShortArray((jsize)g->pcm.size()); if (out && !g->pcm.empty()) e->SetShortArrayRegion(out, 0, (jsize)g->pcm.size(), g->pcm.data()); return out;
+}
+JF(void, liveSet)(JNIEnv* e, jobject, jlong h, jdouble reverb, jdoubleArray master) {
+  double a[12]; e->GetDoubleArrayRegion(master, 0, 12, a); lg(h)->set(reverb, parseMaster(a));
+}
+JF(void, liveDestroy)(JNIEnv*, jobject, jlong h) { delete lg(h); }

@@ -20,16 +20,21 @@ struct RenderConfig {
 class Render {
  public:
   static constexpr size_t kBlock = 4096;
-  Render(const RenderConfig& c, FILE* spool)
-      : c_(c), spool_(spool), outCh_(c.channels), res_(c.pitch * c.srcRate / c.outRate, c.speed, c.srcRate, c.outRate, c.quality) {
+  // sink != nullptr: live mode. Output is appended to memory instead of the spool file and reverb stays adjustable.
+  Render(const RenderConfig& c, FILE* spool, std::vector<float>* sink = nullptr)
+      : c_(c), spool_(spool), sink_(sink), outCh_(c.channels) {
+    for (int ch = 0; ch < c.channels; ch++)   // one stateful resampler per channel
+      res_.emplace_back(new Resampler(c.pitch * c.srcRate / c.outRate, c.speed, c.srcRate, c.outRate, c.quality));
     double factor = c.pitch / c.speed;
     if (std::fabs(factor - 1.0) > 1e-6) st_.reset(new Stretcher(c.channels, c.fft, factor));
     int hr = c.headerRate ? c.headerRate : c.outRate;
-    if (c.reverb > 0) rev_.reset(new Reverb(c.reverbPre ? c.srcRate : hr, c.channels));
+    if (c.reverb > 0 || sink) rev_.reset(new Reverb(c.reverbPre ? c.srcRate : hr, c.channels));
     if (c.master.enabled) { master_.reset(new MasterChain(hr, c.channels)); master_->setParams(c.master); skip_ = master_->latency(); }
     a_.resize(c.channels); b_.resize(c.channels); r_.resize(c.channels);
   }
   void cancel() { cancelled_ = true; }
+  void setReverb(double a) { c_.reverb = a; }
+  void setMaster(const MasterParams& p) { if (master_) master_->setParams(p); }
   bool cancelled() const { return cancelled_; }
   uint64_t inFrames() const { return in_; }
   uint64_t written() const { return written_; }
@@ -57,7 +62,7 @@ class Render {
       uint64_t before = written_; if (!push(z.data(), zeros)) return false; in_ -= zeros;
       if (written_ == before) { if (++stalls > 4096) break; } else stalls = 0;
     }
-    fflush(spool_); return true;
+    if (spool_) fflush(spool_); return true;
   }
   uint64_t targetFrames() const { return target_; }
 
@@ -100,7 +105,7 @@ class Render {
       for (int c = 0; c < c_.channels; c++) b_[c].swap(s_[c]);
       cur = &b_; cn = b_[0].size();
     }
-    for (int c = 0; c < c_.channels; c++) res_.process((*cur)[c].data(), cn, r_[c]);
+    for (int c = 0; c < c_.channels; c++) res_[c]->process((*cur)[c].data(), cn, r_[c]);
     cn = r_[0].size();
     if (rev_ && !c_.reverbPre) for (int c = 0; c < c_.channels; c++) rev_->process(c, r_[c].data(), cn, (float)c_.reverb);
     float* p[2] = {r_[0].data(), c_.channels > 1 ? r_[1].data() : nullptr};
@@ -112,9 +117,11 @@ class Render {
     out_.resize((n - from) * c_.channels);
     for (size_t i = from; i < n; i++) for (int c = 0; c < c_.channels; c++) {
       float v = r_[c][i]; double a = std::fabs(v); if (a > peak_) peak_ = a; out_[(i - from) * c_.channels + c] = v; }
-    if (!out_.empty()) { fwrite(out_.data(), sizeof(float), out_.size(), spool_); written_ += out_.size() / c_.channels; }
+    if (!out_.empty()) {
+      if (sink_) sink_->insert(sink_->end(), out_.begin(), out_.end()); else fwrite(out_.data(), sizeof(float), out_.size(), spool_);
+      written_ += out_.size() / c_.channels; }
   }
-  RenderConfig c_; FILE* spool_; int outCh_; Resampler res_; std::unique_ptr<Stretcher> st_; std::unique_ptr<Reverb> rev_; std::unique_ptr<MasterChain> master_;
+  RenderConfig c_; FILE* spool_; std::vector<float>* sink_; int outCh_; std::vector<std::unique_ptr<Resampler>> res_; std::unique_ptr<Stretcher> st_; std::unique_ptr<Reverb> rev_; std::unique_ptr<MasterChain> master_;
   std::vector<std::vector<float>> a_, b_, r_, s_ = std::vector<std::vector<float>>(2); std::vector<float> out_;
   int skip_ = 0; uint64_t in_ = 0, written_ = 0, target_ = ~0ull; double peak_ = 0; std::atomic<bool> cancelled_{false};
 };
