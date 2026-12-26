@@ -62,7 +62,13 @@ fun StudioPanel(track: Track, speed: Float, pitch: Float, corner: Int) {
             Chips(listOf("Quality", "Varispeed"), if (vari) 1 else 0) { put { putInt("x_mode", it) } }
             if (vari) {
                 Text("%.3f×".format(saved.toFloat() / orig), style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.primary)
-                ESlider(vSpeed, { exact = ""; vSpeed = (it * 100).roundToInt() / 100f }, 0.25f..3f, description = "Varispeed")
+                val lo = if (p.getInt("extreme", 0) == 1) 0.05f else 0.25f; val hi = if (p.getInt("extreme", 0) == 1) 8f else 3f
+                fun nudge(d: Int) { exact = ""; vSpeed = (((vSpeed * 100).roundToInt() + d) / 100f).coerceIn(lo, hi) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ nudge(-1) }) { Text("−") }
+                    ESlider(vSpeed, { exact = ""; vSpeed = (it * 100).roundToInt() / 100f }, lo..hi, Modifier.weight(1f), description = "Varispeed")
+                    FilledTonalButton({ nudge(1) }) { Text("+") }
+                }
                 TextButton({ exact = ""; vSpeed = speed }) { Text("Match the playback speed") }
                 Text("Original $orig Hz\nSaved $saved Hz\nSpeed %.3f×, pitch %+.2f semitones".format(saved.toFloat() / orig, 12 * log2(saved.toFloat() / orig)))
                 OutlinedTextField(exact, { exact = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("Exact rate, 2000 to 768000 Hz (optional)") },
